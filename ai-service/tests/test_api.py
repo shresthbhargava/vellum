@@ -1,7 +1,10 @@
 import base64
 import json
+import time
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tests.conftest import auth
 
@@ -16,9 +19,12 @@ def generate(client, headers, body=IDEA):
 
 @pytest.mark.parametrize("headers", [
     {},
-    auth(secret="an-attackers-own-secret-at-least-32-bytes"),
-    auth(expires_in=-60),
-    auth(audience="anon"),
+    auth(key=Ed25519PrivateKey.generate()),
+    auth(expires_in=-120),
+    auth(aud="https://somewhere-else.invalid"),
+    auth(iss="https://somewhere-else.invalid"),
+    auth(role="anonymous"),
+    {"Authorization": "Bearer " + jwt.encode({"sub": "alice", "exp": 9999999999}, "x" * 32, algorithm="HS256")},
     {"Authorization": "Bearer not-a-token"},
 ])
 def test_bad_tokens_are_rejected(client, headers):
@@ -31,6 +37,11 @@ def test_bad_tokens_are_rejected(client, headers):
 ])
 def test_llm_endpoints_require_login(client, path):
     assert client.post(path, json={}).status_code == 401
+
+
+def test_slow_server_clock_does_not_reject_new_tokens(client):
+    headers = auth(iat=int(time.time()) + 300)
+    assert client.get("/api/sessions", headers=headers).status_code == 200
 
 
 def test_report_is_complete_and_private(client):

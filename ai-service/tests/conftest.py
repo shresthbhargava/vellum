@@ -1,4 +1,4 @@
-"""Test setup: temporary SQLite database, test signing secret, and a fake LLM."""
+"""Test setup: temporary SQLite database, locally generated signing keys, and a fake LLM."""
 
 import json
 import os
@@ -7,15 +7,18 @@ import time
 
 _db_path = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
-os.environ["SUPABASE_JWT_SECRET"] = "test-secret-that-is-at-least-32-bytes-long"
-os.environ["SUPABASE_URL"] = ""
+os.environ["NEON_AUTH_BASE_URL"] = "https://auth.test.invalid/neondb/auth"
 os.environ["GROQ_API_KEY"] = "test-key"
 os.environ["RATE_LIMIT_PER_MINUTE"] = "10"
 
+from types import SimpleNamespace
+
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
+from app import auth as auth_module
 from app import rate_limit
 from app.main import app
 from app.routers import names
@@ -23,7 +26,8 @@ from app.services import (
     brd_agent, competitive_agent, critic_agent, extraction_agent, validation_agent,
 )
 
-SECRET = os.environ["SUPABASE_JWT_SECRET"]
+ORIGIN = "https://auth.test.invalid"
+SIGNING_KEY = Ed25519PrivateKey.generate()
 
 
 def fake_llm(messages, **kwargs):
@@ -51,6 +55,10 @@ def fake_agents(monkeypatch):
     for module in (extraction_agent, brd_agent, critic_agent, validation_agent, competitive_agent, names):
         monkeypatch.setattr(module, "call_llm", fake_llm)
     rate_limit._hits.clear()
+    jwks = SimpleNamespace(
+        get_signing_key_from_jwt=lambda token: SimpleNamespace(key=SIGNING_KEY.public_key())
+    )
+    monkeypatch.setattr(auth_module, "_jwks_client", lambda: jwks)
 
 
 @pytest.fixture
@@ -59,9 +67,7 @@ def client():
         yield c
 
 
-def auth(user_id="alice", secret=SECRET, expires_in=3600, audience="authenticated"):
-    token = jwt.encode(
-        {"sub": user_id, "aud": audience, "exp": int(time.time()) + expires_in},
-        secret, algorithm="HS256",
-    )
-    return {"Authorization": f"Bearer {token}"}
+def auth(user_id="alice", key=SIGNING_KEY, expires_in=3600, **overrides):
+    claims = {"sub": user_id, "iss": ORIGIN, "aud": ORIGIN, "role": "authenticated",
+              "exp": int(time.time()) + expires_in, **overrides}
+    return {"Authorization": f"Bearer {jwt.encode(claims, key, algorithm='EdDSA')}"}

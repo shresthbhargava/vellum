@@ -1,6 +1,13 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  optimizeFonts: false,
-}
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-export default nextConfig
+// The repository root has its own package.json (Neon config), so pin the app root.
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
+/** @type {import("next").NextConfig} */
+const nextConfig = {
+  turbopack: { root: appRoot },
+  outputFileTracingRoot: appRoot,
+};
+
+export default nextConfig;

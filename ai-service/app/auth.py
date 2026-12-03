@@ -1,12 +1,12 @@
 """
-Supabase JWT verification for FastAPI endpoints.
+Neon Auth token verification for FastAPI endpoints.
 
-The signature, expiry and audience of every token are verified. Supabase projects
-sign tokens either with asymmetric keys (published at the JWKS URL) or with the
-legacy shared HS256 secret; both are supported.
+Neon Auth issues short-lived EdDSA (Ed25519) JWTs and publishes the public keys
+at its JWKS URL. Signature, expiry, issuer and audience are all verified.
 """
 
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 import jwt
 from fastapi import HTTPException, Request
@@ -16,26 +16,37 @@ from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+# Tolerated clock difference between this server and the auth server.
+CLOCK_SKEW_SECONDS = 60
+
 
 @lru_cache(maxsize=1)
 def _jwks_client() -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(f"{settings.supabase_url}/auth/v1/.well-known/jwks.json")
+    return jwt.PyJWKClient(f"{settings.neon_auth_base_url}/.well-known/jwks.json")
 
 
 def _decode(token: str) -> dict:
-    algorithm = jwt.get_unverified_header(token).get("alg")
-    options = {"require": ["exp", "sub"]}
+    if not settings.neon_auth_base_url:
+        raise jwt.InvalidTokenError("Authentication is not configured")
 
-    if algorithm == "HS256" and settings.supabase_jwt_secret:
-        key = settings.supabase_jwt_secret
-    elif algorithm in ("ES256", "RS256") and settings.supabase_url:
-        key = _jwks_client().get_signing_key_from_jwt(token).key
-    else:
-        raise jwt.InvalidTokenError("Unsupported or unconfigured signing algorithm")
+    # Neon Auth uses the origin of its base URL as both issuer and audience.
+    url = urlsplit(settings.neon_auth_base_url)
+    origin = f"{url.scheme}://{url.netloc}"
 
-    return jwt.decode(
-        token, key, algorithms=[algorithm], audience="authenticated", options=options
+    claims = jwt.decode(
+        token,
+        _jwks_client().get_signing_key_from_jwt(token).key,
+        algorithms=["EdDSA"],
+        issuer=origin,
+        audience=origin,
+        # "iat" is informational (RFC 7519): rejecting it only breaks servers with slow clocks.
+        options={"require": ["exp", "sub"], "verify_iat": False},
+        leeway=CLOCK_SKEW_SECONDS,
     )
+    # Anonymous tokens are signed with the same keys but are not signed-in users.
+    if claims.get("role") != "authenticated":
+        raise jwt.InvalidTokenError("Not a signed-in user")
+    return claims
 
 
 def get_current_user(request: Request) -> str:

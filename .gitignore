@@ -20,3 +20,6 @@ echo ".env" >> frontend/.gitignore
 .netlify
 .idea/
 .vscode/
+.neon
+node_modules/
+.env.local

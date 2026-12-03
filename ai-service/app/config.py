@@ -8,8 +8,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Load ai-service/.env for local runs. Real environment variables take priority.
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+# For local runs. Priority: real environment variables, then ai-service/.env,
+# then the .env.local that `neon deploy` writes in the repository root.
+_SERVICE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(_SERVICE_DIR / ".env")
+load_dotenv(_SERVICE_DIR.parent / ".env.local")
 
 
 @dataclass(frozen=True)
@@ -37,21 +40,18 @@ class Settings:
     # ── Uploads ───────────────────────────────────────────────────
     max_file_size_bytes: int = int(os.getenv("MAX_FILE_SIZE_BYTES", str(5 * 1024 * 1024)))
 
-    # ── Database (Supabase PostgreSQL) ────────────────────────────
+    # ── Database (Neon Postgres, pooled connection string) ────────────────────────────
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///vellum.db")
 
-    # ── Auth (Supabase JWT) ───────────────────────────────────────
-    # SUPABASE_URL is used to fetch the public signing keys (current Supabase projects).
-    # SUPABASE_JWT_SECRET is only needed for projects still on the legacy HS256 secret.
-    supabase_url: str = os.getenv("SUPABASE_URL", "").rstrip("/")
-    supabase_jwt_secret: str = os.getenv("SUPABASE_JWT_SECRET", "")
+    # ── Auth (Neon Auth) ──────────────────────────────────────────
+    neon_auth_base_url: str = os.getenv("NEON_AUTH_BASE_URL", "").rstrip("/")
 
     def validate(self) -> list[str]:
         problems = []
         if not self.groq_api_key:
             problems.append("GROQ_API_KEY is not set - LLM calls will fail")
-        if not self.supabase_url and not self.supabase_jwt_secret:
-            problems.append("SUPABASE_URL is not set - every authenticated request will be rejected")
+        if not self.neon_auth_base_url:
+            problems.append("NEON_AUTH_BASE_URL is not set - every authenticated request will be rejected")
         return problems
 
 

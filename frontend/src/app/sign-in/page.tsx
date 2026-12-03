@@ -1,31 +1,33 @@
 'use client'
 
 import { Suspense, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { authClient } from '@/lib/auth/client'
 import { useSearchParams } from 'next/navigation'
 
 function SignInForm() {
   const searchParams = useSearchParams()
   const [loading, setLoading] = useState(false)
-  const supabase = createClient()
+  const [error, setError] = useState('')
 
-  const redirectUrl = searchParams.get('redirect_url') || '/generate'
+  // Only same-site paths, so a crafted link cannot send the user elsewhere after sign-in.
+  const requested = searchParams.get('redirect_url') ?? ''
+  const redirectUrl = /^\/(?![\/\\])/.test(requested) ? requested : '/generate'
 
-  const signInWithGoogle = async () => {
+  const signIn = async (provider: 'google' | 'github') => {
     setLoading(true)
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectUrl)}` },
+    setError('')
+    const { error } = await authClient.signIn.social({
+      provider,
+      callbackURL: `${window.location.origin}${redirectUrl}`,
     })
+    if (error) {
+      setError(error.message || 'Sign-in failed. Please try again.')
+      setLoading(false)
+    }
   }
 
-  const signInWithGitHub = async () => {
-    setLoading(true)
-    await supabase.auth.signInWithOAuth({
-      provider: 'github',
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectUrl)}` },
-    })
-  }
+  const signInWithGoogle = () => signIn('google')
+  const signInWithGitHub = () => signIn('github')
 
   return (
     <div className="w-full max-w-sm p-8" style={{ border: '1px solid #222', background: '#0a0a0a' }}>
@@ -38,6 +40,12 @@ function SignInForm() {
       <p className="text-center mb-8" style={{ color: '#888', fontSize: '14px' }}>
         AI-Powered BRD Generator
       </p>
+
+      {error && (
+        <p role="alert" className="text-center mb-4" style={{ color: '#ff4757', fontSize: '13px' }}>
+          {error}
+        </p>
+      )}
 
       <button
         onClick={signInWithGoogle}
