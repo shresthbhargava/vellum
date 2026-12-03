@@ -1,5 +1,5 @@
 "use client";
-import { createClient } from "@/lib/supabase/client";
+import { apiFetch } from "@/lib/api";
 import React, { useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -41,8 +41,6 @@ interface AgentStep {
 }
 
 // ─── Constants ───────────────────────────────────────────────────
-
-const BACKEND_URL = "https://vellum-omex.onrender.com";
 
 const PIPELINE_STEPS: Omit<AgentStep, "status" | "message">[] = [
   { step: 0, agent: "system",   icon: <Cpu size={18} />,           label: "Initializing Pipeline" },
@@ -202,16 +200,8 @@ export default function GeneratePage() {
     abortRef.current = controller;
 
     try {
-      const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
-
-      const response = await fetch(`${BACKEND_URL}/api/stream`, {
+      const response = await apiFetch("/api/stream", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { "Authorization": `Bearer ${token}` } : {}),
-        },
         body: JSON.stringify({
           startup_name: startupName.trim(),
           text_input: textInput.trim(),

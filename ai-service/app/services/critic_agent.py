@@ -1,7 +1,7 @@
 import json
 import time
 
-from app.services.groq_client import call_llm, fix_spacing
+from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)

@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 
 class ExtractionRequest(BaseModel):
-    raw_idea: str = Field(..., min_length=10, description="Raw business idea text (min 10 characters)")
+    raw_idea: str = Field(..., min_length=10, max_length=10_000, description="Raw business idea text (min 10 characters)")
 
 class ExtractionResponse(BaseModel):
     status: str = Field(default="success")
@@ -27,8 +27,8 @@ class CriticResponse(BaseModel):
     processing_time_ms: float = Field(default=0.0)
 
 class MultimodalExtractionRequest(BaseModel):
-    text: str = Field(default="", description="Text description of the business idea")
-    images: list[str] = Field(default_factory=list, description="Base64-encoded images")
+    text: str = Field(default="", max_length=10_000, description="Text description of the business idea")
+    images: list[str] = Field(default_factory=list, max_length=3, description="Base64-encoded images")
 
 class ErrorResponse(BaseModel):
     status: str = Field(default="error")

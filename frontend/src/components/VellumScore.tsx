@@ -7,7 +7,7 @@ interface VellumScoreProps {
 }
 
 export default function VellumScore({ score }: VellumScoreProps) {
-  const color = score >= 7.5 ? "#00e5a0" : score >= 5.5 ? "#ffb347" : "#ff4757";
+  const color = score >= 75 ? "#00e5a0" : score >= 50 ? "#ffb347" : "#ff4757";
 
   return (
     <motion.div

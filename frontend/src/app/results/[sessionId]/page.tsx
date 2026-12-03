@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api";
 import AnimatedBackground from "@/components/AnimatedBackground";
 import { motion } from "framer-motion";
 import { translations, Language } from "../../../utils/translations";
@@ -471,6 +472,7 @@ export default function ResultsPage() {
   const [names, setNames] = useState<string[]>([]);
   const [generatingNames, setGeneratingNames] = useState(false);
   const [copiedName, setCopiedName] = useState('');
+  const [nameError, setNameError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
   const [lang, setLang] = useState<Language>('en');
   
@@ -515,48 +517,36 @@ export default function ResultsPage() {
 
   const generateStartupNames = async () => {
     setGeneratingNames(true);
+    setNameError("");
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8500'}/api/generate-names`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            startup_name: data?.startup_name,
-            domain: data?.brd?.executive_summary?.slice(0, 200) || '',
-            problem: data?.brd?.problem_statement?.current_situation?.slice(0, 200) || '',
-          })
-        }
-      );
-      
-      if (res.ok) {
-        const resData = await res.json();
-        setNames(resData.names || []);
-      } else {
-        // Fallback: generate client-side
-        const prefixes = ['Swift', 'Forge', 'Spark', 
-                          'Nexus', 'Pulse', 'Arc', 
-                          'Nova', 'Craft'];
-        const suffixes = ['AI', 'Hub', 'Lab', 
-                          'Base', 'Flow', 'Desk', 
-                          'Suite', 'Pro'];
-        const generated = Array.from({length: 6}, () => 
-          prefixes[Math.floor(Math.random() * prefixes.length)] + 
-          suffixes[Math.floor(Math.random() * suffixes.length)]
-        );
-        setNames(generated);
-      }
+      const res = await apiFetch("/api/generate-names", {
+        method: "POST",
+        body: JSON.stringify({
+          startup_name: data?.startup_name || "",
+          summary: data?.brd?.executive_summary?.slice(0, 600) || "",
+          problem: data?.brd?.problem_statement?.current_situation?.slice(0, 600) || "",
+        }),
+      });
+      if (!res.ok) throw new Error();
+      setNames((await res.json()).names || []);
     } catch {
-      const words = ['Smart', 'Quick', 'Auto', 
-                     'Fast', 'Clear', 'Sharp'];
-      const ends = ['AI', 'Hub', 'Lab', 
-                    'App', 'Pro', 'HQ'];
-      setNames(Array.from({length: 6}, () => 
-        words[Math.floor(Math.random() * words.length)] + 
-        ends[Math.floor(Math.random() * ends.length)]
-      ));
+      setNameError("Could not generate names. Please try again.");
     }
     setGeneratingNames(false);
+  };
+
+  const downloadServerPdf = async () => {
+    const res = await apiFetch(`/api/export/pdf/${sessionId}`);
+    if (!res.ok) {
+      alert("PDF download failed. Please try again.");
+      return;
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `BRD-${sessionId}.pdf`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const copyName = (name: string) => {
@@ -621,41 +611,23 @@ export default function ResultsPage() {
   useEffect(() => {
     if (!sessionId) return;
 
-    let pollInterval: NodeJS.Timeout | null = null;
-
     const fetchSession = async () => {
       try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8500'}/api/sessions/${sessionId}/agents`);
+        const res = await apiFetch(`/api/results/${sessionId}`);
         if (!res.ok) {
           if (res.status === 404) {
             throw new Error("Session specifications not found. Verify session UUID.");
           }
           throw new Error("API retrieval failure.");
         }
-        const sessionData: SessionState = await res.json();
-        setData(sessionData);
-        setLoading(false);
-
-        // Cancel polling if finished or failed
-        if (sessionData.status !== "processing" && pollInterval) {
-          clearInterval(pollInterval);
-        }
+        setData(await res.json());
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : "Failed to retrieve session details.");
-        setLoading(false);
-        if (pollInterval) clearInterval(pollInterval);
       }
+      setLoading(false);
     };
 
-    // Run first fetch immediately
     fetchSession();
-
-    // Start polling every 500ms
-    pollInterval = setInterval(fetchSession, 500);
-
-    return () => {
-      if (pollInterval) clearInterval(pollInterval);
-    };
   }, [sessionId]);
   
 
@@ -1954,6 +1926,8 @@ const renderAgentTraceFeed = () => (
           </button>
         </div>
 
+        {nameError && <p className="text-red-400 text-xs mb-3">{nameError}</p>}
+
         {names.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {names.map((name) => (
@@ -2045,7 +2019,7 @@ const renderAgentTraceFeed = () => (
               {translations[lang].exportPdf}
             </button>
             <button
-            onClick={() => window.open(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8500'}/api/export/pdf/${sessionId}`)}
+            onClick={downloadServerPdf}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold uppercase btn-3d-secondary cursor-pointer"
             >
             <Download className="w-3.5 h-3.5" />

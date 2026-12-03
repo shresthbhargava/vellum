@@ -1,5 +1,12 @@
+import base64
+import binascii
+import io
 import time
 
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
+
+from app.config import settings
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
 
@@ -22,34 +29,57 @@ visible in the image. If the image is unclear or has limited text,
 describe what you CAN see and note what's unclear."""
 
 
-def extract_text_from_images(images_b64: list[str]) -> str:
-    if not images_b64:
-        raise ValueError("No images provided")
+MAX_PDF_CHARS = 20_000
 
+_IMAGE_SIGNATURES = {
+    b"\x89PNG": "image/png",
+    b"\xff\xd8\xff": "image/jpeg",
+    b"GIF8": "image/gif",
+    b"RIFF": "image/webp",
+}
+
+
+def _decode_upload(content_b64: str) -> bytes:
+    if content_b64.startswith("data:"):
+        content_b64 = content_b64.split(",", 1)[-1]
+    try:
+        data = base64.b64decode(content_b64, validate=True)
+    except binascii.Error as e:
+        raise ValueError("The uploaded file is not valid base64") from e
+    if len(data) > settings.max_file_size_bytes:
+        raise ValueError(f"File is larger than {settings.max_file_size_bytes // (1024 * 1024)}MB")
+    return data
+
+
+def _extract_pdf_text(data: bytes) -> str:
+    try:
+        pages = [page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages]
+    except PyPdfError as e:
+        raise ValueError("Could not read the PDF file") from e
+    text = "\n\n".join(p.strip() for p in pages if p.strip())
+    if not text:
+        raise ValueError("No text found in the PDF. For a scanned document, upload an image instead.")
+    return text[:MAX_PDF_CHARS]
+
+
+def extract_text_from_file(content_b64: str) -> str:
+    """Return the text of an uploaded PDF or image, detected from its contents."""
+    data = _decode_upload(content_b64)
+    if data.startswith(b"%PDF"):
+        return _extract_pdf_text(data)
+    for signature, mime in _IMAGE_SIGNATURES.items():
+        if data.startswith(signature):
+            encoded = base64.b64encode(data).decode()
+            return _describe_images([f"data:{mime};base64,{encoded}"])
+    raise ValueError("Unsupported file type. Upload a PDF, PNG, JPG, GIF or WEBP file.")
+
+
+def _describe_images(image_urls: list[str]) -> str:
     start_time = time.time()
-    logger.info("Starting image extraction | %d images", len(images_b64))
+    logger.info("Starting image extraction | %d images", len(image_urls))
 
-    content_parts: list[dict] = [
-        {"type": "text", "text": IMAGE_EXTRACTION_PROMPT}
-    ]
-
-    for i, img in enumerate(images_b64):
-        if img.startswith("data:"):
-            image_url = img
-        else:
-            image_url = f"data:image/png;base64,{img}"
-
-        raw_size = len(img) * 3 // 4
-        if raw_size > 5 * 1024 * 1024:
-            logger.warning(
-                "Image %d is %.1fMB (max 5MB) — may fail or be truncated",
-                i + 1, raw_size / (1024 * 1024),
-            )
-
-        content_parts.append({
-            "type": "image_url",
-            "image_url": {"url": image_url},
-        })
+    content_parts: list[dict] = [{"type": "text", "text": IMAGE_EXTRACTION_PROMPT}]
+    content_parts += [{"type": "image_url", "image_url": {"url": url}} for url in image_urls]
 
     try:
         extracted_text = call_llm(

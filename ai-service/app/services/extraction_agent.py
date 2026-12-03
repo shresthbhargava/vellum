@@ -2,7 +2,7 @@ import json
 import time
 
 from app.models.extraction import ExtractedData
-from app.services.groq_client import call_llm, fix_spacing
+from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -76,13 +76,6 @@ def extract_business_data(raw_idea: str) -> ExtractedData:
     except json.JSONDecodeError as e:
         logger.error("Extraction returned invalid JSON: %s | raw: %.200s", e, content)
         raise ValueError(f"LLM returned invalid JSON: {e}") from e
-
-    business_name = data.get("business_name", "")
-    protected = [business_name] if business_name and business_name != "Not specified" else []
-
-    for field_name in ["business_name", "problem_statement", "proposed_solution", "domain"]:
-        if field_name in data and isinstance(data[field_name], str):
-            data[field_name] = fix_spacing(data[field_name], protected)
 
     result = ExtractedData(**data)
 

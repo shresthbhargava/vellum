@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.rate_limit import rate_limited_user
 from app.models.common import ExtractionRequest, ExtractionResponse, ErrorResponse
 from app.models.extraction import ExtractedData
 from app.services import extraction_agent
@@ -6,7 +7,7 @@ from app.utils.logging_config import get_logger
 import time
 
 logger = get_logger(__name__)
-router = APIRouter(prefix="/api", tags=["extraction"])
+router = APIRouter(prefix="/api", tags=["extraction"], dependencies=[Depends(rate_limited_user)])
 
 @router.post(
     "/extraction",

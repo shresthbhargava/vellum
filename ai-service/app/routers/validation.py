@@ -1,7 +1,7 @@
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
+from app.rate_limit import rate_limited_user
 from app.services import validation_agent
 from app.utils.logging_config import get_logger
 
@@ -10,18 +10,17 @@ router = APIRouter(prefix="/api/validation", tags=["validation"])
 
 
 class ValidateRequest(BaseModel):
-    idea: str
-    industry: Optional[str] = None
+    idea: str = Field(..., max_length=10_000)
+    industry: str | None = Field(default=None, max_length=120)
 
 
 @router.post("/validate")
-def validate(req: ValidateRequest):
-    if not req.idea or len(req.idea.strip()) < 10:
+def validate(req: ValidateRequest, user_id: str = Depends(rate_limited_user)):
+    if len(req.idea.strip()) < 10:
         raise HTTPException(status_code=400, detail="Idea must be at least 10 characters")
 
     try:
-        result = validation_agent.validate_idea(idea=req.idea, industry=req.industry)
-        return result
+        return validation_agent.validate_idea(idea=req.idea, industry=req.industry)
     except Exception as e:
         logger.error("Validation failed: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Validation failed. Please try again.")

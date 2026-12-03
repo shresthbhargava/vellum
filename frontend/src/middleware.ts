@@ -26,7 +26,7 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { session } } = await supabase.auth.getSession()
+  const { data: { user } } = await supabase.auth.getUser()
 
   const publicPaths = ['/', '/sign-in', '/auth/callback']
   const isPublic = publicPaths.some(p =>
@@ -34,7 +34,7 @@ export async function middleware(request: NextRequest) {
     request.nextUrl.pathname.startsWith(p + '/')
   )
 
-  if (!session && !isPublic) {
+  if (!user && !isPublic) {
     const url = request.nextUrl.clone()
     url.pathname = '/sign-in'
     url.searchParams.set('redirect_url', request.nextUrl.pathname)
