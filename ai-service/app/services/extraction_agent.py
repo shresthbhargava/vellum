@@ -4,6 +4,7 @@ import time
 from app.models.extraction import ExtractedData
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
 
@@ -61,7 +62,7 @@ def extract_business_data(raw_idea: str) -> ExtractedData:
         content = call_llm(
             messages=[{
                 "role": "user",
-                "content": EXTRACTION_PROMPT.format(raw_idea=raw_idea),
+                "content": EXTRACTION_PROMPT.format(raw_idea=user_data(raw_idea)),
             }],
             use_primary=True,
             temperature=0.2,

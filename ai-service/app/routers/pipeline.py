@@ -237,7 +237,7 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
         logger.warning("Competitive agent failed: %s", e)
 
     yield status_event(4, "BRDAgent", "Generating Business Requirements Document...")
-    brd = await asyncio.to_thread(brd_agent.generate_brd_draft, extracted_dict)
+    brd = await asyncio.to_thread(brd_agent.generate_brd_draft, extracted_dict, raw_idea)
     feature_count = len(brd.get("feature_list", []))
     story_count = len(brd.get("user_stories", []))
     yield status_event(4, "BRDAgent", f"Generated {feature_count} features and {story_count} user stories")

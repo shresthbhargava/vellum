@@ -3,6 +3,7 @@ import time
 
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
 
@@ -73,8 +74,8 @@ def review_brd(brd_draft: dict, extracted_data: dict) -> dict:
             messages=[{
                 "role": "user",
                 "content": CRITIC_PROMPT.format(
-                    extracted_data=json.dumps(extracted_data, indent=2),
-                    brd_draft=json.dumps(brd_draft, indent=2),
+                    extracted_data=user_data(json.dumps(extracted_data, indent=2)),
+                    brd_draft=user_data(json.dumps(brd_draft, indent=2)),
                 ),
             }],
             use_primary=False,

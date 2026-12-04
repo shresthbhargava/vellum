@@ -8,6 +8,7 @@ can exploit. Uses Groq LLM's knowledge + structured prompting.
 
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
 
@@ -70,9 +71,9 @@ def analyze_competition(startup_name: str, domain: str, raw_idea: str) -> dict:
     logger.info("Running competitive analysis for %s in %s", startup_name, domain)
 
     prompt = COMPETITIVE_PROMPT.format(
-        startup_name=startup_name or "Unnamed Startup",
-        domain=domain or "General",
-        idea=raw_idea[:2000],
+        startup_name=user_data(startup_name or "Unnamed Startup"),
+        domain=user_data(domain or "General"),
+        idea=user_data(raw_idea[:2000]),
     )
 
     messages = [{"role": "user", "content": prompt}]

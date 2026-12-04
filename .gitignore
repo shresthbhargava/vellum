@@ -23,3 +23,6 @@ echo ".env" >> frontend/.gitignore
 .neon
 node_modules/
 .env.local
+
+# Evaluation output (commit a summary by hand if you want to keep one)
+ai-service/evals/results/
