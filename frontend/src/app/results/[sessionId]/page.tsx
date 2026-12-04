@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import AnimatedBackground from "@/components/AnimatedBackground";
 import { motion } from "framer-motion";
 import VellumScore from "@/components/VellumScore";
+import IssueExport from "@/components/IssueExport";
 import {
   ArrowLeft,
   Download,
@@ -1946,6 +1947,8 @@ const renderAgentTraceFeed = () => (
                   </div>
                 )}
               </motion.div>
+
+              <IssueExport stories={brd?.user_stories || []} reportName={startupName} />
 
             </div>
 
