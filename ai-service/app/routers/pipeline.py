@@ -1,41 +1,51 @@
 """
-Vellum Pipeline — SSE Streaming Endpoints
+Vellum Pipeline - SSE streaming and blocking generation endpoints.
+
+Both endpoints run the same pipeline. The response shape is always built from the
+stored database row, so a report looks identical when it is reopened later.
 """
 
 import asyncio
 import json
 import time
 import uuid
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
-from app.services import extraction_agent, brd_agent, critic_agent, multimodal_parser
-from app.services import competitive_agent
-from app.utils.logging_config import get_logger
-from app.database import SessionLocal
+from app.config import settings
+from app.database import SessionLocal, get_db
 from app.models.db_models import BRDSession
 from app.auth import get_current_user
+from app.rate_limit import rate_limited_user
+from app.services import brd_agent, competitive_agent, critic_agent, extraction_agent
+from app.services import multimodal_parser, validation_agent
+from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api", tags=["pipeline"])
 
-sessions: dict[str, dict] = {}
+# Base64 is about 4/3 the size of the file it encodes.
+MAX_FILE_B64_CHARS = settings.max_file_size_bytes * 4 // 3 + 200
 
 
 class GenerateRequest(BaseModel):
-    startup_name: str = ""
-    text_input: str = ""
+    startup_name: str = Field(default="", max_length=120)
+    text_input: str = Field(default="", max_length=10_000)
     input_type: str = "text"
     filename: Optional[str] = None
-    file_content: Optional[str] = None
+    file_content: Optional[str] = Field(default=None, max_length=MAX_FILE_B64_CHARS)
 
 
 def sse_event(data: dict) -> str:
     return f"data: {json.dumps(data, default=str)}\n\n"
+
+
+def status_event(step: int, agent: str, message: str) -> dict:
+    return {"type": "status", "step": step, "agent": agent, "message": message}
 
 
 # ── Vellum Score ────────────────────────────────────────────────
@@ -114,373 +124,220 @@ def calculate_vellum_score(extracted: dict, brd: dict, review: dict, validation:
     weighted = sum(s * w for s, w in zip(scores, weights))
     return round(weighted / total_weight, 1)
 
-# ── Database helpers ───────────────────────────────────────────────
+# ── Response shape ─────────────────────────────────────────────────
 
-def save_session_to_db(session_id: str, data: dict, user_id: str = "anonymous"):
-    db = SessionLocal()
-    try:
-        existing = db.query(BRDSession).filter(BRDSession.id == session_id).first()
-        if existing:
-            for key, value in data.items():
-                if hasattr(existing, key):
-                    setattr(existing, key, value)
-            if user_id and user_id != "anonymous":
-                existing.user_id = user_id
-        else:
-            db_record = BRDSession(id=session_id, user_id=user_id, **data)
-            db.add(db_record)
+def build_brd_view(brd: dict, extracted: dict) -> dict:
+    """Map the stored BRD draft to the section names the frontend renders."""
+    return {
+        "executive_summary": brd.get("executive_summary", ""),
+        "problem_statement": brd.get("problem_statement", {}),
+        "objectives": brd.get("objectives", []),
+        "scope": brd.get("scope", {}),
+        "stakeholders": brd.get("stakeholders", []),
+        "target_market": {"content": brd.get("target_users_summary", "")},
+        "solution_overview": {"content": brd.get("proposed_solution", "")},
+        "functional_requirements": [
+            {"id": f"FR-{i+1}", "requirement": f, "priority": "High" if i == 0 else "Medium"}
+            for i, f in enumerate(brd.get("feature_list", []))
+        ],
+        "non_functional_requirements": brd.get("non_functional_requirements", []),
+        "user_stories": brd.get("user_stories", []),
+        "technical_architecture": brd.get("technical_architecture", {}),
+        "success_metrics": brd.get("success_metrics", []),
+        "overall_confidence": extracted.get("confidence", 0),
+        "competitors": brd.get("competitors", []),
+        "swot": brd.get("swot", {}),
+        "risks": brd.get("risks", []),
+        "timeline": brd.get("timeline", []),
+    }
+
+
+def build_session_response(row: BRDSession) -> dict:
+    extracted = row.extracted_data or {}
+    return {
+        "session_id": row.id,
+        "status": "success",
+        "created_at": str(row.created_at),
+        "startup_name": row.startup_name,
+        "vellum_score": row.vellum_score,
+        "traces": row.traces or [],
+        "brd": build_brd_view(row.brd_data or {}, extracted),
+        "competitive_intelligence": row.competitive_intelligence or None,
+        "critic": row.quality_review or {},
+        "validation": row.validation_data or None,
+        "extraction": extracted,
+        "processing_time_ms": row.processing_time_ms,
+        "gcs_uri": None,
+        "error": None,
+    }
+
+
+def get_owned_session(db: Session, session_id: str, user_id: str) -> BRDSession:
+    """Load a session only if it belongs to the caller."""
+    row = db.query(BRDSession).filter(
+        BRDSession.id == session_id, BRDSession.user_id == user_id
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return row
+
+
+def save_session(session_id: str, user_id: str, data: dict) -> None:
+    """Persist a finished run. Errors propagate so the user is not sent to a missing report."""
+    with SessionLocal() as db:
+        db.add(BRDSession(id=session_id, user_id=user_id, **data))
         db.commit()
-        logger.info("Session saved to DB: %s", session_id)
-    except Exception as e:
-        db.rollback()
-        logger.error("DB save failed for %s: %s", session_id, e)
-    finally:
-        db.close()
+    logger.info("Session saved to DB: %s", session_id)
 
 
-def load_session_from_db(session_id: str) -> dict | None:
-    db = SessionLocal()
+# ── Pipeline ───────────────────────────────────────────────────────
+
+async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dict, None]:
+    """Run every agent, yielding progress events and finally a completion event."""
+    start = time.time()
+    session_id = str(uuid.uuid4())
+    logger.info("Pipeline start | session=%s | type=%s", session_id, req.input_type)
+
+    yield status_event(0, "system", "Warming up agent pipeline...")
+
+    raw_idea = req.text_input.strip()
+    if req.file_content:
+        # A failed upload stops the run: continuing would invent a report from the name alone.
+        file_text = await asyncio.to_thread(multimodal_parser.extract_text_from_file, req.file_content)
+        raw_idea = f"{raw_idea}\n\n{file_text}".strip()
+    if len(raw_idea) < 10:
+        raise ValueError("Describe the idea in at least 10 characters or upload a document.")
+    if req.startup_name:
+        raw_idea = f"{req.startup_name}. {raw_idea}"
+
+    yield status_event(1, "InputAgent", f"Validated {len(raw_idea)} characters of {req.input_type} input")
+
+    yield status_event(2, "ExtractionAgent", "Extracting business data, domain, and key entities...")
+    extracted = await asyncio.to_thread(extraction_agent.extract_business_data, raw_idea)
+    extracted_dict = extracted.model_dump()
+    startup_name = req.startup_name or extracted.business_name
+    yield status_event(2, "ExtractionAgent", f"Extracted data for {startup_name} in {extracted.domain} domain")
+
+    yield status_event(3, "EnrichmentAgent", "Validating the idea...")
+    validation = None
     try:
-        row = db.query(BRDSession).filter(BRDSession.id == session_id).first()
-        if row:
-            return {
-                "session_id": row.id,
-                "created_at": str(row.created_at),
-                "startup_name": row.startup_name,
-                "domain": row.domain,
-                "raw_input": row.raw_input,
-                "extracted_data": row.extracted_data or {},
-                "enriched_data": row.enriched_data or {},
-                "brd": row.brd_data or {},
-                "validation": row.validation_data or {},
-                "quality_review": row.quality_review or {},
-                "competitive_intelligence": row.competitive_intelligence or {},
-                "traces": row.traces or [],
-                "vellum_score": row.vellum_score,
-                "processing_time_ms": row.processing_time_ms,
-                "status": "success",
-                "gcs_uri": None,
-                "error": None,
-            }
-        return None
+        validation = await asyncio.to_thread(
+            validation_agent.validate_idea, idea=raw_idea, industry=extracted.domain
+        )
     except Exception as e:
-        logger.error("DB load failed for %s: %s", session_id, e)
-        return None
-    finally:
-        db.close()
+        logger.warning("Validation skipped: %s", e)
+
+    yield status_event(3, "EnrichmentAgent", "Analyzing competitive landscape...")
+    competitive = None
+    try:
+        competitive = await asyncio.to_thread(
+            competitive_agent.analyze_competition, startup_name, extracted.domain, raw_idea
+        )
+    except Exception as e:
+        logger.warning("Competitive agent failed: %s", e)
+
+    yield status_event(4, "BRDAgent", "Generating Business Requirements Document...")
+    brd = await asyncio.to_thread(brd_agent.generate_brd_draft, extracted_dict)
+    feature_count = len(brd.get("feature_list", []))
+    story_count = len(brd.get("user_stories", []))
+    yield status_event(4, "BRDAgent", f"Generated {feature_count} features and {story_count} user stories")
+
+    yield status_event(5, "QualityAgent", "Running quality review and scoring...")
+    try:
+        review = await asyncio.to_thread(critic_agent.review_brd, brd, extracted_dict)
+    except Exception as e:
+        logger.warning("Critic failed: %s", e)
+        review = {"overall_score": 0, "overall_verdict": "unavailable", "sections": {}}
+    yield status_event(5, "QualityAgent", f"Quality score: {review.get('overall_score', 'N/A')}/10")
+
+    competitor_count = len((competitive or {}).get("competitors", []))
+    summaries = [
+        ("InputAgent", f"Validated {len(raw_idea)} characters of {req.input_type} input."),
+        ("ExtractionAgent", f"Extracted data for {startup_name} in {extracted.domain} domain. Confidence: {extracted.confidence}."),
+        ("EnrichmentAgent", f"Analyzed {competitor_count} competitors. Market maturity: {(competitive or {}).get('market_maturity', 'N/A')}."),
+        ("BRDAgent", f"Generated BRD with {feature_count} features and {story_count} user stories."),
+        ("QualityAgent", f"Quality score: {review.get('overall_score', 'N/A')}/10 - {review.get('overall_verdict', 'N/A')}."),
+    ]
+    traces = [
+        {"step": str(i), "agent": agent, "output_summary": summary}
+        for i, (agent, summary) in enumerate(summaries, start=1)
+    ]
+
+    vellum_score = calculate_vellum_score(extracted_dict, brd, review, validation)
+    elapsed = round((time.time() - start) * 1000, 1)
+
+    await asyncio.to_thread(save_session, session_id, user_id, {
+        "startup_name": startup_name,
+        "domain": extracted.domain,
+        "raw_input": req.text_input,
+        "extracted_data": extracted_dict,
+        "brd_data": brd,
+        "validation_data": validation,
+        "quality_review": review,
+        "competitive_intelligence": competitive,
+        "traces": traces,
+        "vellum_score": vellum_score,
+        "processing_time_ms": elapsed,
+    })
+
+    logger.info("Pipeline complete | session=%s | %.0fms | score=%.1f", session_id, elapsed, vellum_score)
+    yield {
+        "type": "complete",
+        "step": 5,
+        "agent": "QualityAgent",
+        "message": "BRD generation complete!",
+        "data": {"session_id": session_id, "processing_time_ms": elapsed, "vellum_score": vellum_score},
+    }
 
 
-# ── SSE Streaming endpoint ─────────────────────────────────────────
+def public_error(error: Exception) -> str:
+    """Input problems are shown to the user; internal details only go to the log."""
+    if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError):
+        message = str(error)
+        if not message.startswith(("LLM", "Critic")) and "validation error" not in message:
+            return message
+    return "Generation failed. Please try again in a moment."
+
+
+# ── Endpoints ──────────────────────────────────────────────────────
 
 @router.post("/stream")
-async def stream_generate(request: Request, user_id: str = Depends(get_current_user)):
-    body = await request.json()
-    req = GenerateRequest(**body)
-
+async def stream_generate(req: GenerateRequest, user_id: str = Depends(rate_limited_user)):
     async def event_generator() -> AsyncGenerator[str, None]:
-        start = time.time()
-        session_id = str(uuid.uuid4())
-        logger.info("SSE Pipeline start | session=%s | user=%s | type=%s", session_id, user_id, req.input_type)
-
         try:
-            yield sse_event({"type": "status", "step": 0, "agent": "system", "message": "Warming up agent pipeline..."})
-
-            raw_idea = req.text_input
-            if req.startup_name:
-                raw_idea = f"{req.startup_name}. {raw_idea}"
-
-            if req.file_content and req.input_type in ("image", "pdf"):
-                try:
-                    image_text = await asyncio.to_thread(
-                        multimodal_parser.extract_text_from_images,
-                        [req.file_content],
-                    )
-                    raw_idea = f"{raw_idea}\n\n{image_text}" if raw_idea else image_text
-                except Exception as e:
-                    logger.warning("File extraction failed: %s", e)
-
-            yield sse_event({"type": "status", "step": 1, "agent": "InputAgent", "message": f"Validated {len(raw_idea)} characters of input across {req.input_type} modality"})
-
-            yield sse_event({"type": "status", "step": 2, "agent": "ExtractionAgent", "message": "Extracting business data, domain, and key entities..."})
-            extracted = await asyncio.to_thread(
-                extraction_agent.extract_business_data, raw_idea
-            )
-            extracted_dict = extracted.model_dump()
-            yield sse_event({"type": "status", "step": 2, "agent": "ExtractionAgent", "message": f"Extracted data for {extracted.business_name} in {extracted.domain} domain"})
-
-            validation_result = None
-            yield sse_event({"type": "status", "step": 3, "agent": "EnrichmentAgent", "message": "Enriching with industry context and competitive landscape..."})
-            try:
-                from app.services import validation_agent as va
-                validation_result = await asyncio.to_thread(
-                    va.validate_idea,
-                    idea=raw_idea,
-                    industry=extracted_dict.get("domain"),
-                )
-                yield sse_event({"type": "status", "step": 3, "agent": "EnrichmentAgent", "message": "Idea validated and context enriched"})
-            except ImportError:
-                yield sse_event({"type": "status", "step": 3, "agent": "EnrichmentAgent", "message": "Skipping enrichment - module not available"})
-            except Exception as e:
-                yield sse_event({"type": "status", "step": 3, "agent": "EnrichmentAgent", "message": f"Enrichment skipped: {str(e)[:60]}"})
-
-            competitive_data = None
-            yield sse_event({"type": "status", "step": 3, "agent": "EnrichmentAgent", "message": "Analyzing competitive landscape..."})
-            try:
-                competitive_data = await asyncio.to_thread(
-                    competitive_agent.analyze_competition,
-                    req.startup_name or extracted_dict.get("business_name", ""),
-                    extracted_dict.get("domain", ""),
-                    raw_idea,
-                )
-                comp_count = len(competitive_data.get("competitors", []))
-                yield sse_event({"type": "status", "step": 3, "agent": "EnrichmentAgent", "message": f"Found {comp_count} competitors in {extracted_dict.get('domain', '')} space"})
-            except Exception as e:
-                logger.warning("Competitive agent failed: %s", e)
-
-            yield sse_event({"type": "status", "step": 4, "agent": "BRDAgent", "message": "Generating Business Requirements Document..."})
-            brd_dict = await asyncio.to_thread(
-                brd_agent.generate_brd_draft, extracted_dict
-            )
-            feature_count = len(brd_dict.get("feature_list", []))
-            story_count = len(brd_dict.get("user_stories", []))
-            yield sse_event({"type": "status", "step": 4, "agent": "BRDAgent", "message": f"Generated {feature_count} features and {story_count} user stories"})
-
-            yield sse_event({"type": "status", "step": 5, "agent": "QualityAgent", "message": "Running quality review and scoring..."})
-            try:
-                review = await asyncio.to_thread(
-                    critic_agent.review_brd, brd_dict, extracted_dict
-                )
-            except Exception as e:
-                logger.warning("Critic failed: %s", e)
-                review = {"overall_score": 0, "overall_verdict": "unavailable", "sections": {}}
-            yield sse_event({"type": "status", "step": 5, "agent": "QualityAgent", "message": f"Quality score: {review.get('overall_score', 'N/A')}/10"})
-
-            comp_competitors = competitive_data.get("competitors", []) if competitive_data else brd_dict.get("competitors", [])
-
-            traces = [
-                {"step": "1", "agent": "InputAgent", "output_summary": f"Validated input for {req.startup_name or 'submitted idea'}. {req.input_type} modality, {len(raw_idea)} chars.", "tokens_used": 0},
-                {"step": "2", "agent": "ExtractionAgent", "output_summary": f"Extracted data for {extracted.business_name} in {extracted.domain} domain. Confidence: {extracted_dict.get('confidence', 'N/A')}.", "tokens_used": 0},
-                {"step": "3", "agent": "EnrichmentAgent", "output_summary": f"Analyzed {len(comp_competitors)} competitors in {extracted.domain} space. Market maturity: {competitive_data.get('market_maturity', 'N/A') if competitive_data else 'N/A'}.", "tokens_used": 0},
-                {"step": "4", "agent": "BRDAgent", "output_summary": f"Generated BRD with {feature_count} features and {story_count} user stories.", "tokens_used": 0},
-                {"step": "5", "agent": "QualityAgent", "output_summary": f"Quality score: {review.get('overall_score', 'N/A')}/10 - {review.get('overall_verdict', 'N/A')}.", "tokens_used": 0},
-            ]
-
-            vellum_score = calculate_vellum_score(extracted_dict, brd_dict, review, validation_result)
-            elapsed = round((time.time() - start) * 1000, 1)
-
-            session_data = {
-                "session_id": session_id,
-                "status": "success",
-                "startup_name": req.startup_name or extracted.business_name,
-                "vellum_score": vellum_score,
-                "traces": traces,
-                "brd": {
-                    "executive_summary": brd_dict.get("executive_summary", ""),
-                    "problem_statement": brd_dict.get("problem_statement", {}),
-                    "objectives": brd_dict.get("objectives", []),
-                    "scope": brd_dict.get("scope", {}),
-                    "stakeholders": brd_dict.get("stakeholders", []),
-                    "target_market": {"content": brd_dict.get("target_users_summary", "")},
-                    "solution_overview": {"content": brd_dict.get("proposed_solution", "")},
-                    "functional_requirements": [
-                        {"id": f"FR-{i+1}", "requirement": f, "priority": "High" if i == 0 else "Medium"}
-                        for i, f in enumerate(brd_dict.get("feature_list", []))
-                    ],
-                    "non_functional_requirements": brd_dict.get("non_functional_requirements", []),
-                    "user_stories": brd_dict.get("user_stories", []),
-                    "technical_architecture": brd_dict.get("technical_architecture", {}),
-                    "success_metrics": brd_dict.get("success_metrics", []),
-                    "overall_confidence": extracted_dict.get("confidence", 0),
-                    "competitors": brd_dict.get("competitors", []),
-                    "swot": brd_dict.get("swot", {}),
-                    "risks": brd_dict.get("risks", []),
-                    "timeline": brd_dict.get("timeline", []),
-                },
-                "competitive_intelligence": competitive_data,
-                "critic": review,
-                "validation": validation_result,
-                "extraction": extracted_dict,
-                "processing_time_ms": elapsed,
-                "gcs_uri": None,
-                "error": None,
-            }
-
-            sessions[session_id] = session_data
-
-            await asyncio.to_thread(save_session_to_db, session_id, {
-                "startup_name": req.startup_name or extracted.business_name,
-                "domain": extracted.domain,
-                "raw_input": req.text_input,
-                "extracted_data": extracted_dict,
-                "brd_data": brd_dict,
-                "validation_data": validation_result,
-                "quality_review": review,
-                "traces": traces,
-                "vellum_score": vellum_score,
-                "processing_time_ms": elapsed,
-            }, user_id)
-
-            yield sse_event({
-                "type": "complete",
-                "step": 5,
-                "agent": "QualityAgent",
-                "message": "BRD generation complete!",
-                "data": {"session_id": session_id, "processing_time_ms": elapsed, "vellum_score": vellum_score},
-            })
-
-            logger.info("SSE Pipeline complete | session=%s | user=%s | %.0fms | score=%.1f", session_id, user_id, elapsed, vellum_score)
-
+            async for event in run_pipeline(req, user_id):
+                yield sse_event(event)
         except Exception as e:
-            logger.error("SSE Pipeline failed | session=%s | %s", session_id, e)
-            yield sse_event({
-                "type": "error",
-                "step": 0,
-                "agent": "system",
-                "message": str(e),
-            })
+            logger.error("Pipeline failed: %s", e)
+            yield sse_event({"type": "error", "step": 0, "agent": "system", "message": public_error(e)})
 
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
 
 
-# ── Non-streaming generate (kept for backward compat) ──────────────
-
 @router.post("/generate")
-def generate(request: GenerateRequest, user_id: str = Depends(get_current_user)):
-    start = time.time()
-    session_id = str(uuid.uuid4())
-    logger.info("Pipeline start | session=%s | user=%s | type=%s", session_id, user_id, request.input_type)
-
+async def generate(req: GenerateRequest, user_id: str = Depends(rate_limited_user)):
+    """Same pipeline without streaming."""
     try:
-        raw_idea = request.text_input
-        if request.startup_name:
-            raw_idea = f"{request.startup_name}. {raw_idea}"
-
-        if request.file_content and request.input_type in ("image", "pdf"):
-            try:
-                image_text = multimodal_parser.extract_text_from_images([request.file_content])
-                raw_idea = f"{raw_idea}\n\n{image_text}" if raw_idea else image_text
-            except Exception as e:
-                logger.warning("File extraction failed: %s", e)
-
-        extracted = extraction_agent.extract_business_data(raw_idea)
-        extracted_dict = extracted.model_dump()
-
-        validation_result = None
-        try:
-            from app.services import validation_agent as va
-            validation_result = va.validate_idea(
-                idea=raw_idea, industry=extracted_dict.get("domain"),
-            )
-        except (ImportError, Exception) as e:
-            logger.warning("Validation skipped: %s", e)
-
-        competitive_data = None
-        try:
-            competitive_data = competitive_agent.analyze_competition(
-                request.startup_name or extracted_dict.get("business_name", ""),
-                extracted_dict.get("domain", ""),
-                raw_idea,
-            )
-        except Exception as e:
-            logger.warning("Competitive agent failed: %s", e)
-
-        brd_dict = brd_agent.generate_brd_draft(extracted_dict)
-
-        try:
-            review = critic_agent.review_brd(brd_dict, extracted_dict)
-        except Exception as e:
-            logger.warning("Critic failed: %s", e)
-            review = {"overall_score": 0, "overall_verdict": "unavailable", "sections": {}}
-
-        comp_competitors = competitive_data.get("competitors", []) if competitive_data else brd_dict.get("competitors", [])
-
-        vellum_score = calculate_vellum_score(extracted_dict, brd_dict, review, validation_result)
-
-        traces = [
-            {"step": "1", "agent": "InputAgent", "output_summary": f"Validated input for {request.startup_name or 'idea'}.", "tokens_used": 0},
-            {"step": "2", "agent": "ExtractionAgent", "output_summary": f"Extracted data for {extracted.business_name}.", "tokens_used": 0},
-            {"step": "3", "agent": "EnrichmentAgent", "output_summary": f"Analyzed {len(comp_competitors)} competitors.", "tokens_used": 0},
-            {"step": "4", "agent": "BRDAgent", "output_summary": f"Generated BRD with {len(brd_dict.get('feature_list', []))} features.", "tokens_used": 0},
-            {"step": "5", "agent": "QualityAgent", "output_summary": f"Score: {review.get('overall_score', 'N/A')}/10.", "tokens_used": 0},
-        ]
-
-        elapsed = round((time.time() - start) * 1000, 1)
-        session_data = {
-            "session_id": session_id, "status": "success",
-            "startup_name": request.startup_name or extracted.business_name,
-            "vellum_score": vellum_score,
-            "traces": traces,
-            "brd": {
-                "executive_summary": brd_dict.get("executive_summary", ""),
-                "problem_statement": brd_dict.get("problem_statement", {}),
-                "objectives": brd_dict.get("objectives", []),
-                "scope": brd_dict.get("scope", {}),
-                "stakeholders": brd_dict.get("stakeholders", []),
-                "target_market": {"content": brd_dict.get("target_users_summary", "")},
-                "solution_overview": {"content": brd_dict.get("proposed_solution", "")},
-                "functional_requirements": [
-                    {"id": f"FR-{i+1}", "requirement": f, "priority": "High" if i == 0 else "Medium"}
-                    for i, f in enumerate(brd_dict.get("feature_list", []))
-                ],
-                "non_functional_requirements": brd_dict.get("non_functional_requirements", []),
-                "user_stories": brd_dict.get("user_stories", []),
-                "technical_architecture": brd_dict.get("technical_architecture", {}),
-                "success_metrics": brd_dict.get("success_metrics", []),
-                "overall_confidence": extracted_dict.get("confidence", 0),
-                "competitors": comp_competitors,
-                "swot": brd_dict.get("swot", {}),
-                "risks": brd_dict.get("risks", []),
-                "timeline": brd_dict.get("timeline", []),
-            },
-            "competitive_intelligence": competitive_data,
-            "critic": review, "validation": validation_result,
-            "extraction": extracted_dict, "processing_time_ms": elapsed,
-            "gcs_uri": None, "error": None,
-        }
-        sessions[session_id] = session_data
-        save_session_to_db(session_id, {
-            "startup_name": request.startup_name or extracted.business_name,
-            "domain": extracted.domain, "raw_input": request.text_input,
-            "extracted_data": extracted_dict, "enriched_data": competitive_data,
-            "brd_data": brd_dict, "validation_data": validation_result,
-            "quality_review": review, "competitive_intelligence": competitive_data,
-            "traces": traces, "vellum_score": vellum_score,
-            "processing_time_ms": elapsed,
-        }, user_id)
-        return {"session_id": session_id, "status": "processing"}
-
+        async for event in run_pipeline(req, user_id):
+            if event["type"] == "complete":
+                return {"session_id": event["data"]["session_id"], "status": "success"}
+    except ValueError as e:
+        logger.error("Pipeline failed: %s", e)
+        raise HTTPException(status_code=422, detail=public_error(e))
     except Exception as e:
-        logger.error("Pipeline failed | session=%s | %s", session_id, e)
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Pipeline failed: %s", e)
+        raise HTTPException(status_code=500, detail=public_error(e))
 
-
-# ── Session lookup endpoints ───────────────────────────────────────
 
 @router.get("/sessions/{session_id}/agents")
-def get_session(session_id: str):
-    if session_id in sessions:
-        return sessions[session_id]
-    db_session = load_session_from_db(session_id)
-    if db_session:
-        sessions[session_id] = db_session
-        return db_session
-    raise HTTPException(status_code=404, detail="Session not found")
-
-
 @router.get("/results/{session_id}")
-def get_results(session_id: str):
-    if session_id in sessions:
-        return sessions[session_id]
-    db_session = load_session_from_db(session_id)
-    if db_session:
-        sessions[session_id] = db_session
-        return db_session
-    raise HTTPException(status_code=404, detail="Session not found")
+def get_results(
+    session_id: str,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(get_current_user),
+):
+    return build_session_response(get_owned_session(db, session_id, user_id))

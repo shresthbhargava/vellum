@@ -1,7 +1,7 @@
 import json
 import time
 
-from app.services.groq_client import call_llm, fix_spacing
+from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -91,13 +91,6 @@ def validate_idea(idea: str, industry: str | None = None) -> dict:
     )
 
     data = json.loads(content)
-
-    # Fix spacing on text fields
-    data["idea_summary"] = fix_spacing(data.get("idea_summary", ""), [])
-    data["recommendation"] = fix_spacing(data.get("recommendation", ""), [])
-
-    for dim in data.get("dimensions", []):
-        dim["explanation"] = fix_spacing(dim.get("explanation", ""), [])
 
     elapsed_ms = (time.time() - start_time) * 1000
     logger.info(

@@ -1,9 +1,9 @@
 """
-Vellum Database Layer — PostgreSQL via Supabase
+Vellum Database Layer — Neon Postgres (SQLite when DATABASE_URL is unset)
 
 WHY THIS FILE EXISTS:
 - All BRD sessions need to persist across deploys and restarts.
-- Uses SQLAlchemy ORM with Supabase PostgreSQL (Connection Pooler on port 6543).
+- Uses SQLAlchemy ORM with the pooled Neon connection string.
 - Swap DATABASE_URL in .env to change databases — everything else stays the same.
 """
 
@@ -14,12 +14,13 @@ from app.config import settings
 
 # ── Engine ────────────────────────────────────────────────────────
 # pool_pre_ping=True sends a test query before reusing a connection.
-# This catches stale connections that Supabase closes after inactivity.
+# This replaces connections dropped when Neon scales to zero.
 engine = create_engine(
     settings.database_url,
     pool_size=5,
     max_overflow=10,
     pool_pre_ping=True,
+    pool_recycle=300,
 )
 
 # ── SessionLocal ──────────────────────────────────────────────────

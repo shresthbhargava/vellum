@@ -51,7 +51,7 @@ def generate_brd_pdf(session_data: dict) -> bytes:
     if session_data.get("vellum_score"):
         elements.append(Spacer(1, 3*mm))
         elements.append(Paragraph(
-            f"<b>Vellum Score: {session_data['vellum_score']}/10</b>",
+            f"<b>Vellum Score: {session_data['vellum_score']}/100</b>",
             ParagraphStyle("Score", parent=styles["Normal"], fontSize=12, textColor=BLUE)
         ))
 

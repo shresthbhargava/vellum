@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api";
 import AnimatedBackground from "@/components/AnimatedBackground";
 import { motion } from "framer-motion";
 import {
@@ -123,9 +124,8 @@ export default function ValidatePage() {
     if (!idea.trim()) return;
     setLoading(true); setError(""); setResult(null);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8500'}/api/validation/validate`, {
+      const res = await apiFetch("/api/validation/validate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idea: idea.trim(), industry: industry.trim() || undefined }),
       });
       if (!res.ok) {
@@ -200,7 +200,7 @@ export default function ValidatePage() {
               <Loader2 size={28} className="animate-spin text-blue-400" />
             </div>
             <p className="text-zinc-300 font-mono text-sm">AI is analyzing your idea across 5 dimensions...</p>
-            <p className="text-zinc-600 text-xs mt-2">Using llama-3.3-70b for deep analysis</p>
+            <p className="text-zinc-600 text-xs mt-2">This usually takes a few seconds</p>
           </motion.div>
         )}
 

@@ -1,4 +1,4 @@
-from app.services.groq_client import call_llm, fix_spacing
+from app.services.groq_client import call_llm
 import json
 
 
@@ -76,9 +76,6 @@ Return ONLY valid JSON with this exact structure:
 
 
 def generate_brd_draft(extracted_data: dict) -> dict:
-    business_name = extracted_data.get("business_name", "")
-    protected = [business_name] if business_name else []
-
     content = call_llm(
         messages=[{
             "role": "user",
@@ -88,102 +85,4 @@ def generate_brd_draft(extracted_data: dict) -> dict:
         temperature=0.3,
         response_format={"type": "json_object"},
     )
-
-    data = json.loads(content)
-
-    # Helper to fix spacing on a string field
-    def fs(text):
-        return fix_spacing(text, protected) if isinstance(text, str) else text
-
-    # Simple string fields
-    for key in ["executive_summary", "target_users_summary", "proposed_solution"]:
-        if key in data:
-            data[key] = fs(data[key])
-
-    # Nested dict with string + list fields
-    if "problem_statement" in data and isinstance(data["problem_statement"], dict):
-        ps = data["problem_statement"]
-        for k in ["current_situation", "impact"]:
-            if k in ps:
-                ps[k] = fs(ps[k])
-        ps["pain_points"] = [fs(p) for p in ps.get("pain_points", [])]
-
-    # String arrays
-    for key in ["objectives", "feature_list"]:
-        if key in data:
-            data[key] = [fs(item) for item in data[key]]
-
-    # Scope
-    if "scope" in data and isinstance(data["scope"], dict):
-        for k in ["in_scope", "out_of_scope"]:
-            if k in data["scope"]:
-                data["scope"][k] = [fs(s) for s in data["scope"][k]]
-
-    # Stakeholders
-    for sh in data.get("stakeholders", []):
-        if isinstance(sh, dict):
-            sh["role"] = fs(sh.get("role", ""))
-            sh["responsibility"] = fs(sh.get("responsibility", ""))
-
-    # Non-functional requirements
-    for nfr in data.get("non_functional_requirements", []):
-        if isinstance(nfr, dict):
-            nfr["requirement"] = fs(nfr.get("requirement", ""))
-
-    # User stories
-    for us in data.get("user_stories", []):
-        if isinstance(us, dict):
-            for k in ["as_a", "i_want", "so_that"]:
-                if k in us:
-                    us[k] = fs(us[k])
-            if "acceptance_criteria" in us:
-                us["acceptance_criteria"] = [fs(ac) for ac in us["acceptance_criteria"]]
-
-    # Technical architecture
-    ta = data.get("technical_architecture", {})
-    if isinstance(ta, dict):
-        for k in ["overview", "data_flow"]:
-            if k in ta:
-                ta[k] = fs(ta[k])
-        for k in ["components", "tech_stack"]:
-            if k in ta:
-                ta[k] = [fs(item) for item in ta[k]]
-
-    # Success metrics
-    for sm in data.get("success_metrics", []):
-        if isinstance(sm, dict):
-            for k in ["metric", "target", "measurement"]:
-                if k in sm:
-                    sm[k] = fs(sm[k])
-
-    # Competitors
-    for comp in data.get("competitors", []):
-        if isinstance(comp, dict):
-            for k in ["name", "advantages", "disadvantages"]:
-                if k in comp:
-                    comp[k] = fs(comp[k])
-
-    # SWOT
-    swot = data.get("swot", {})
-    if isinstance(swot, dict):
-        for quadrant in ["strengths", "weaknesses", "opportunities", "threats"]:
-            if quadrant in swot:
-                swot[quadrant] = [fs(item) for item in swot[quadrant]]
-
-    # Risks
-    for r in data.get("risks", []):
-        if isinstance(r, dict):
-            for k in ["risk", "mitigation"]:
-                if k in r:
-                    r[k] = fs(r[k])
-
-    # Timeline
-    for tm in data.get("timeline", []):
-        if isinstance(tm, dict):
-            for k in ["phase", "duration"]:
-                if k in tm:
-                    tm[k] = fs(tm[k])
-            if "deliverables" in tm:
-                tm["deliverables"] = [fs(d) for d in tm["deliverables"]]
-
-    return data
+    return json.loads(content)

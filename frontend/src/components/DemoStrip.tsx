@@ -3,33 +3,22 @@
 import React, { useEffect, useState, useRef } from "react";
 
 const terminalText = [
-  "# Vellum - COMPLIANCE BRD CORE",
-  "SESSION_ID: 56ab395b-bbeb-498a-ac20-bb2999e1e06f",
-  "TIMESTAMP: 2026-06-06T16:22:54Z",
-  "STATUS: ACTIVE",
-  "--------------------------------------------------",
+  "# Example report (shortened, illustrative)",
   "",
-  "## 01 / EXECUTIVE SUMMARY",
-  "EduStream AI is an enterprise-scale multimodal coding evaluation platform.",
-  "It parses candidate speech, codebase entries, and canvas layout structures",
-  "in real-time to assess core soft skills, design heuristics, and code quality.",
+  "## EXECUTIVE SUMMARY",
+  "PawGo helps busy professionals book vetted dog walkers,",
+  "with live GPS tracking and monthly plans.",
   "",
-  "## 02 / SYSTEM STAKEHOLDERS (RACI)",
-  "- Product Management [Accountable]: Scope definition and KPI parameters mapping.",
-  "- Engineering Leads [Responsible]: Ingest pipeline integrations and cloud logging.",
-  "- Security Auditors [Consulted]: Audit compliance trail database verification.",
+  "## FUNCTIONAL REQUIREMENTS",
+  "- FR-001 [High]: Book a one-off or recurring walk.",
+  "- FR-002 [High]: Show the walk on a live map.",
+  "- FR-003 [Medium]: Send a summary when the walk ends.",
   "",
-  "## 03 / FUNCTIONAL REQUIREMENTS MATRIX",
-  "- REQ-001 [High]: Dual-modality ingestion parsing raw PDFs and PNG wireframes.",
-  "- REQ-002 [High]: Multi-agent parallel trace streams compiling standard layouts.",
-  "- REQ-003 [Med]: Diagnostic latency tracker auditing processing overheads.",
-  "- REQ-004 [Med]: Direct Word/PDF export pipeline compliant standard sheets.",
+  "## RISKS",
+  "- Walker supply may lag demand in new areas.",
   "",
-  "## 04 / EXPLAINABLE AI DIAGNOSTIC SCHEMA",
-  "{\n  \"engine\": \"Llama-3.3-Groq\",\n  \"confidence_score\": 0.96,\n  \"ingestion_latency_ms\": 1482,\n  \"agent_traces_loaded\": 5,\n  \"database_synced\": true\n}",
-  "",
-  "--------------------------------------------------",
-  "PIPELINE WORKFLOW COMPLIANT: VALIDATION PASS (200 OK)",
+  "## QUALITY REVIEW",
+  "Success metrics need measurable targets.",
 ];
 
 export default function DemoStrip() {
@@ -97,15 +86,15 @@ export default function DemoStrip() {
         <div className="flex justify-between items-center border-b border-neutral-800 pb-6">
           <div className="flex flex-col gap-2">
             <span className="text-[11px] font-bold tracking-widest text-[#f5a623] uppercase font-sans">
-              04 / SIMULATED PIPELINE OUT
+              04 / EXAMPLE OUTPUT
             </span>
             <h2 className="font-serif text-3xl sm:text-4xl text-white font-bold tracking-tight uppercase font-sans">
-              LIVE ENGINE STREAM
+              WHAT YOU GET
             </h2>
           </div>
           <div className="flex items-center gap-1.5 font-mono text-[9px] text-[#f5a623] uppercase font-bold border border-[#f5a623] px-3 py-1">
             <span className="w-1.5 h-1.5 rounded-full bg-[#f5a623] animate-ping" />
-            SYNTHESIS ACTIVE
+            SAMPLE
           </div>
         </div>
 
@@ -116,11 +105,11 @@ export default function DemoStrip() {
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 bg-[#f5a623]" />
               <span className="text-[10px] font-bold text-white tracking-widest">
-                AUTORESEARCH_ENGINE_SHELL
+                SAMPLE_REPORT
               </span>
             </div>
             <span className="text-[9px] text-neutral-500 font-bold">
-              GROQ_PIPELINE_SYNC
+              NOT LIVE DATA
             </span>
           </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/client";
 
 const sections = [
   { id: "hero", label: "HERO" },
@@ -15,36 +15,16 @@ const sections = [
 
 export default function Navbar() {
   const [activeSection, setActiveSection] = useState("hero");
-  const [user, setUser] = useState<{ email?: string; name?: string; avatar?: string } | null>(null);
+  const { data: session } = authClient.useSession();
+  const user = session?.user
+    ? {
+        email: session.user.email,
+        name: session.user.name || session.user.email.split("@")[0],
+        avatar: session.user.image,
+      }
+    : null;
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const supabase = createClient();
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user) {
-        setUser({
-          email: user.email,
-          name: user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split("@")[0],
-          avatar: user.user_metadata?.avatar_url,
-        });
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        setUser({
-          email: session.user.email,
-          name: session.user.user_metadata?.full_name || session.user.user_metadata?.name || session.user.email?.split("@")[0],
-          avatar: session.user.user_metadata?.avatar_url,
-        });
-      } else {
-        setUser(null);
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -57,7 +37,7 @@ export default function Navbar() {
   }, []);
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    await authClient.signOut();
     window.location.href = "/sign-in";
   };
 

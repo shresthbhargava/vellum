@@ -34,7 +34,7 @@ export default function CTASection() {
           </button>
           
           <p className="font-mono text-[10px] text-neutral-500 uppercase tracking-wider">
-            No signup. No credit card. Just your idea.
+            Free to try. Sign in to save your reports.
           </p>
         </div>
 

@@ -1,11 +1,12 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.rate_limit import rate_limited_user
 from app.models.common import CriticRequest, CriticResponse, ErrorResponse
 from app.services import critic_agent
 from app.utils.logging_config import get_logger
 import time
 
 logger = get_logger(__name__)
-router = APIRouter(prefix="/api/brd", tags=["critic"])
+router = APIRouter(prefix="/api/brd", tags=["critic"], dependencies=[Depends(rate_limited_user)])
 
 @router.post("/critic", response_model=CriticResponse, responses={500: {"model": ErrorResponse}})
 def review_brd(request: CriticRequest):

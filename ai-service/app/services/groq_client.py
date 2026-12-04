@@ -1,4 +1,3 @@
-import json
 import time
 from typing import Any
 
@@ -42,12 +41,14 @@ def call_llm(
 ) -> str:
     client = get_client()
 
+    # Every text call falls back to the other model, so one retired or
+    # rate-limited model does not take the whole pipeline down.
     if use_vision:
         models_to_try = [get_model_name(use_vision=True)]
-    elif use_primary:
-        models_to_try = [get_model_name(use_primary=True), get_model_name(use_primary=False)]
     else:
-        models_to_try = [get_model_name(use_primary=False)]
+        first = get_model_name(use_primary=use_primary)
+        second = get_model_name(use_primary=not use_primary)
+        models_to_try = list(dict.fromkeys([first, second]))
 
     last_error: Exception | None = None
 
@@ -97,30 +98,3 @@ def call_llm(
 
     raise RuntimeError(f"All LLM calls failed. Last error: {last_error}")
 
-
-def fix_spacing(text: str, protected_terms: list[str] | None = None) -> str:
-    protected_terms = protected_terms or []
-    protected_lower = [t.lower() for t in protected_terms]
-
-    if not text or not text.strip():
-        return text
-
-    words = text.split(" ")
-    fixed_words = []
-
-    for word in words:
-        if not word:
-            fixed_words.append(word)
-            continue
-
-        stripped = word.rstrip(".,!?;:()\"'")
-        clean = stripped.lstrip(".,!?;:()\"'")
-        clean_lower = clean.lower()
-
-        if clean_lower in protected_lower:
-            fixed_words.append(word)
-            continue
-
-        fixed_words.append(word)
-
-    return " ".join(fixed_words)

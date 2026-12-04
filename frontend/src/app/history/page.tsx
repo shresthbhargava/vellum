@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api";
 import { ArrowLeft, Clock, Zap, FileText, TrendingUp, Activity, BarChart3 } from "lucide-react";
-
-const API = process.env.NEXT_PUBLIC_API_URL || "https://vellum-ai-service.onrender.com";
 
 interface Session {
   id: string;
@@ -18,17 +17,17 @@ interface Session {
 export default function HistoryPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API}/api/sessions?limit=50`, {
-      headers: { "X-Vellum-Key": "vellum-2024-secure-key" },
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        setSessions(Array.isArray(data) ? data : []);
-        setLoading(false);
+    apiFetch("/api/sessions?limit=50")
+      .then((r) => {
+        if (!r.ok) throw new Error(`Could not load history (${r.status})`);
+        return r.json();
       })
-      .catch(() => setLoading(false));
+      .then((data) => setSessions(Array.isArray(data) ? data : []))
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not load history"))
+      .finally(() => setLoading(false));
   }, []);
 
   const formatDate = (iso: string | null) => {
@@ -41,12 +40,12 @@ export default function HistoryPage() {
 
   const scoreColor = (s: number | null) => {
     if (!s) return "text-zinc-500";
-    return s >= 7.5 ? "text-emerald-400" : s >= 5.5 ? "text-amber-400" : "text-red-400";
+    return s >= 75 ? "text-emerald-400" : s >= 50 ? "text-amber-400" : "text-red-400";
   };
 
   const scoreBg = (s: number | null) => {
     if (!s) return "bg-zinc-800/50";
-    return s >= 7.5 ? "bg-emerald-500/10 border-emerald-500/20" : s >= 5.5 ? "bg-amber-500/10 border-amber-500/20" : "bg-red-500/10 border-red-500/20";
+    return s >= 75 ? "bg-emerald-500/10 border-emerald-500/20" : s >= 50 ? "bg-amber-500/10 border-amber-500/20" : "bg-red-500/10 border-red-500/20";
   };
 
   const avgScore = sessions.filter(s => s.vellum_score).length > 0
@@ -116,6 +115,8 @@ export default function HistoryPage() {
             <Zap size={14} className="animate-pulse" />
             <span className="font-mono">LOADING SESSIONS...</span>
           </div>
+        ) : error ? (
+          <div className="text-center py-24 text-red-400 text-sm font-mono">{error}</div>
         ) : sessions.length === 0 ? (
           <div className="text-center py-24 border border-dashed border-white/[0.06] rounded-lg">
             <div className="w-12 h-12 rounded-full border border-white/[0.08] flex items-center justify-center mx-auto mb-4">

@@ -6,49 +6,49 @@ import { Search, TrendingUp, FileText, Server } from "lucide-react";
 const agents = [
   {
     number: "01",
-    name: "RESEARCH AGENT",
-    role: "Validation & Syntax",
-    tagline: "Crawls raw notes and multi-modal PDFs to index parameters.",
+    name: "EXTRACTION AGENT",
+    role: "Understand",
+    tagline: "Turns raw text, PDFs and screenshots into a structured summary.",
     details: [
-      "Performs OCR on wireframes and layouts",
-      "Resolves token inconsistencies in specifications",
-      "Semantic mining of unstructured documentation",
+      "Reads PDF text and image contents",
+      "Identifies domain, users and features",
+      "Estimates how clear the input is",
     ],
     icon: Search,
   },
   {
     number: "02",
-    name: "MARKET AGENT",
-    role: "SWOT & Benchmarks",
-    tagline: "Maps business propositions against industry competitor landscapes.",
+    name: "ENRICHMENT AGENT",
+    role: "Validate and compare",
+    tagline: "Scores the idea and maps likely competitors.",
     details: [
-      "Generates structured competitive benchmarks",
-      "Synthesizes actionable SWOT matrix grids",
-      "Calculates target market alignment indicators",
+      "Scores the idea on five dimensions",
+      "Lists competitors and market gaps",
+      "Based on model knowledge, not live search",
     ],
     icon: TrendingUp,
   },
   {
     number: "03",
     name: "BRD AGENT",
-    role: "Drafting & Schemas",
-    tagline: "Drafts detailed user stories, requirements, and RACI metrics.",
+    role: "Draft",
+    tagline: "Writes the requirements document.",
     details: [
-      "Compiles functional and non-functional requirements",
-      "Structures user stories with acceptance criteria",
-      "Defines technology stack components mapping",
+      "Functional and non-functional requirements",
+      "User stories with acceptance criteria",
+      "Architecture, risks and timeline",
     ],
     icon: FileText,
   },
   {
     number: "04",
-    name: "ARCHITECT AGENT",
-    role: "Security & Diagnostic",
-    tagline: "Verifies technical logic flow, data compliance, and sanity checks.",
+    name: "QUALITY AGENT",
+    role: "Review",
+    tagline: "A second model pass critiques the draft.",
     details: [
-      "Performs diagnostic integrity audits",
-      "Verifies schema constraints and security boundaries",
-      "Ensures explainable AI audit trails logging",
+      "Scores each section out of 10",
+      "Gives written feedback",
+      "Feeds the Vellum Score",
     ],
     icon: Server,
   },
@@ -130,7 +130,7 @@ export default function Agents() {
                     </div>
 
                     <div className="text-[9px] text-[#f5a623] tracking-widest font-mono text-right font-bold uppercase">
-                      GROQ + LLAMA 3.3
+                      RUNS ON GROQ
                     </div>
                   </div>
 

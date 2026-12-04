@@ -8,25 +8,25 @@ const steps = [
   {
     number: "01",
     title: "UPLOAD",
-    description: "Drop your scattered project notes, PDF reference materials, or dashboard screenshots.",
+    description: "Paste your idea or notes, or attach a PDF or screenshot.",
     icon: UploadCloud,
   },
   {
     number: "02",
     title: "PROCESS",
-    description: "Llama 3.3 (Groq) multi-agent pipeline parses text and visual components inside the documents.",
+    description: "The text is extracted into a structured summary using models served by Groq.",
     icon: Cpu,
   },
   {
     number: "03",
     title: "ANALYZE",
-    description: "Structured compliance and technical validation models examine architecture blueprints.",
+    description: "The idea is scored and compared with likely competitors, from model knowledge.",
     icon: BarChart3,
   },
   {
     number: "04",
     title: "Generate BRD",
-    description: "Receive a professional, standards-compliant BRD outline ready for export in 60 seconds.",
+    description: "Get a BRD with a second-pass quality review, ready to export to Word or PDF.",
     icon: FileSpreadsheet,
   },
 ];
