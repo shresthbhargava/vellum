@@ -25,6 +25,9 @@ class Settings:
     groq_fallback_model: str = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b")
     groq_vision_model: str = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
+    # ── Web search (optional; competitor research cites sources when set) ──
+    tavily_api_key: str = os.getenv("TAVILY_API_KEY", "")
+
     # ── Service ───────────────────────────────────────────────────
     service_port: int = int(os.getenv("SERVICE_PORT", "8500"))
     log_level: str = os.getenv("LOG_LEVEL", "INFO")

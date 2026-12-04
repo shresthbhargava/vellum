@@ -190,6 +190,24 @@ def save_session(session_id: str, user_id: str, data: dict) -> None:
     logger.info("Session saved to DB: %s", session_id)
 
 
+def use_researched_competitors(brd: dict, competitive: dict | None) -> None:
+    """
+    The document step names competitors from memory. When cited research exists,
+    use that instead, so the report and its exports never disagree.
+    """
+    if not competitive or competitive.get("research") != "web":
+        return
+    brd["competitors"] = [
+        {
+            "name": c.get("name", ""),
+            "advantages": "; ".join(c.get("strengths") or []),
+            "disadvantages": "; ".join(c.get("weaknesses") or []),
+            "risk_level": str(c.get("threat_level", "medium")).capitalize(),
+        }
+        for c in competitive["competitors"]
+    ]
+
+
 # ── Pipeline ───────────────────────────────────────────────────────
 
 async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dict, None]:
@@ -231,13 +249,15 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
     competitive = None
     try:
         competitive = await asyncio.to_thread(
-            competitive_agent.analyze_competition, startup_name, extracted.domain, raw_idea
+            competitive_agent.analyze_competition, startup_name, extracted.domain, raw_idea,
+            extracted.search_phrase
         )
     except Exception as e:
         logger.warning("Competitive agent failed: %s", e)
 
     yield status_event(4, "BRDAgent", "Generating Business Requirements Document...")
     brd = await asyncio.to_thread(brd_agent.generate_brd_draft, extracted_dict, raw_idea)
+    use_researched_competitors(brd, competitive)
     feature_count = len(brd.get("feature_list", []))
     story_count = len(brd.get("user_stories", []))
     yield status_event(4, "BRDAgent", f"Generated {feature_count} features and {story_count} user stories")

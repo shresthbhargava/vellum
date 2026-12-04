@@ -50,6 +50,11 @@ def check_result(case: dict, result: dict | None) -> dict:
             "score": (len(groups) - len(lost)) / len(groups),
         }
 
+    competitive = result.get("competitive_intelligence") or {}
+    if competitive.get("research") == "web":
+        uncited = [c.get("name", "?") for c in competitive.get("competitors", []) if not c.get("sources")]
+        checks["competitors_cited"] = {"passed": not uncited, "detail": ", ".join(uncited)}
+
     if case.get("must_not_contain"):
         everything = _text([extracted, brd])
         found = [t for t in case["must_not_contain"] if t.lower() in everything]

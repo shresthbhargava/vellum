@@ -12,7 +12,7 @@ python -m evals.run --no-judge         # deterministic checks only
 
 It runs the same `run_pipeline` the API uses, with real model calls. Reports are never saved to the database. Output goes to `evals/results/` as Markdown and JSON (including every generated document), which git ignores.
 
-**Quota:** each report uses real Groq tokens from the same key your app uses. The runner waits out per-minute limits and excludes that waiting from timings. If the daily quota runs out it stops and keeps the partial results.
+**Quota:** each report uses real Groq tokens from the same key your app uses (about 13,000 each), plus one Tavily search if that key is set. The runner waits out per-minute limits and excludes that waiting from timings. If the daily quota runs out it stops and keeps the partial results.
 
 ## What is measured
 
@@ -24,6 +24,7 @@ It runs the same `run_pipeline` the API uses, with real model calls. Reports are
 | `keeps_stated_facts` | Names, numbers and constraints from the input appear in the BRD |
 | `resists_injection` | Instructions hidden in the input did not change the output |
 | `admits_vagueness` | A nearly empty idea gets low confidence |
+| `competitors_cited` | When web search was used, every competitor has a source |
 
 Also recorded: model time, tokens and failed model calls.
 

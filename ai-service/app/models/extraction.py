@@ -13,4 +13,6 @@ class ExtractedData(BaseModel):
     proposed_solution: str
     key_features: List[str]
     domain: str
+    # Generic search phrase, e.g. "dog walking app Mumbai". Used for competitor research.
+    search_phrase: str = ""
     confidence: float = Field(ge=0.0, le=1.0)

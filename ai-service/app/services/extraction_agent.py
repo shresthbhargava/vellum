@@ -46,6 +46,7 @@ explanation text:
   "proposed_solution": "string",
   "key_features": ["string"],
   "domain": "string",
+  "search_phrase": "3 to 6 generic words for the product type and place, with no names or private details",
   "confidence": 0.0
 }}
 
