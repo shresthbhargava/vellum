@@ -18,14 +18,14 @@ export default function SocialProof() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-8 select-none">
           <div className="space-y-1">
             <span className="text-[11px] font-bold tracking-widest text-[#f5a623] uppercase">
-              05 / CREDENTIALS
+              05 / UNDER THE HOOD
             </span>
             <h3 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight uppercase leading-none">
-              Enterprise Grade AI Architecture
+              How It Is Built
             </h3>
           </div>
           <p className="text-sm font-bold tracking-widest uppercase font-mono text-neutral-500 border border-neutral-300 px-4 py-2 self-start md:self-center">
-            POWERED BY GROQ + LLAMA 3.3
+            OPEN-WEIGHT MODELS ON GROQ
           </p>
         </div>
 
@@ -39,10 +39,10 @@ export default function SocialProof() {
             </div>
             <div>
               <h4 className="font-serif text-lg font-bold tracking-tight uppercase">
-                Render
+                FastAPI
               </h4>
               <p className="font-mono text-[9px] tracking-wider uppercase text-neutral-400">
-                SANDBOX INGEST PIPELINE
+                STREAMING PYTHON BACKEND
               </p>
             </div>
           </div>
@@ -57,22 +57,22 @@ export default function SocialProof() {
                 Groq
               </h4>
               <p className="font-mono text-[9px] tracking-wider uppercase text-neutral-400">
-                MULTI-AGENT ORCHESTRATION
+                MODEL INFERENCE
               </p>
             </div>
           </div>
 
-          {/* Gemini 2.5 Pro Block */}
+          {/* Neon Block */}
           <div className="flex items-center gap-4 border border-black p-6 hover:bg-black hover:text-white transition-colors duration-300 select-none">
             <div className="w-10 h-10 border border-black bg-black text-white flex items-center justify-center font-bold">
               <Sparkles className="w-5 h-5 text-[#f5a623]" />
             </div>
             <div>
               <h4 className="font-serif text-lg font-bold tracking-tight uppercase">
-                Llama 3.3
+                Neon
               </h4>
               <p className="font-mono text-[9px] tracking-wider uppercase text-neutral-400">
-                EXPLAINABLE LOGIC ENGINE
+                POSTGRES AND AUTH
               </p>
             </div>
           </div>

@@ -200,7 +200,7 @@ export default function ValidatePage() {
               <Loader2 size={28} className="animate-spin text-blue-400" />
             </div>
             <p className="text-zinc-300 font-mono text-sm">AI is analyzing your idea across 5 dimensions...</p>
-            <p className="text-zinc-600 text-xs mt-2">Using llama-3.3-70b for deep analysis</p>
+            <p className="text-zinc-600 text-xs mt-2">This usually takes a few seconds</p>
           </motion.div>
         )}
 

@@ -25,7 +25,7 @@ const spaceMono = Space_Mono({
 export const metadata: Metadata = {
   title: "Vellum - BRD Generator",
   description:
-    "Enterprise multi-agent Business Requirement Document (BRD) generation tool powered by Llama 3.3 (Groq).",
+    "Turn a startup idea, PDF or screenshot into a Business Requirements Document with a multi-step AI pipeline.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

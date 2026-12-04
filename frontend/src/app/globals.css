@@ -35,7 +35,6 @@ body {
 h1, h2, h3 { 
   font-family: var(--font-grotesk), var(--font-display), sans-serif;
   font-weight: 700;
-  line-height: 1.7 !important;
   letter-spacing: -0.02em;
 }
 
@@ -50,9 +49,9 @@ p, span, div, li, ul, ol, h4, h5, h6, table, tr, td, th {
   line-height: 1.7 !important;
 }
 
-/* Section headings (h2, h3): minimum 20px */
+/* Default heading size; utility classes override it */
 h2, h3 {
-  font-size: 20px !important;
+  font-size: 20px;
 }
 
 /* Section titles like "01 / EXECUTIVE SUMMARY": 18px */
@@ -265,10 +264,6 @@ body {
   line-height: 1.7;
 }
 
-/* Section headings (h2, h3): minimum 20px */
-h2, h3 {
-  font-size: 20px !important;
-}
 
 /* Body text in BRD sections: minimum 15px */
 .brd-content p, 
