@@ -1,4 +1,5 @@
 import time
+from contextvars import ContextVar
 from typing import Any
 
 import groq
@@ -11,6 +12,10 @@ from app.utils.prompting import SYSTEM_RULES
 logger = get_logger(__name__)
 
 _client: groq.Groq | None = None
+
+# When set, every successful call is appended to it. asyncio.to_thread copies the
+# context into its worker thread, so each pipeline step can meter its own calls.
+usage_log: ContextVar[list | None] = ContextVar("usage_log", default=None)
 
 
 def get_client() -> groq.Groq:
@@ -70,6 +75,10 @@ def call_llm(
 
                 response = client.chat.completions.create(**kwargs)
                 content = response.choices[0].message.content or ""
+                log = usage_log.get()
+                if log is not None:
+                    usage = getattr(response, "usage", None)
+                    log.append({"model": model_name, "tokens": getattr(usage, "total_tokens", 0) or 0})
 
                 elapsed_ms = (time.time() - start) * 1000
                 logger.info(

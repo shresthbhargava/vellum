@@ -14,6 +14,8 @@ A request runs through five steps and streams progress to the browser with Serve
 | BRD | Writes the requirements document |
 | Quality | A second model call scores each section and gives feedback |
 
+**Also:** short ideas get up to three clarifying questions first, each pipeline step records its time, tokens and model, and you can ask questions about a finished report (answered from that report only).
+
 **Competitor research:** with a `TAVILY_API_KEY`, only a short generic search phrase is sent to Tavily, and a competitor is kept only if its name appears in a source the model cited. Without the key, or if nothing can be supported, the report says it used model knowledge.
 
 **Limits:** a cited name shows the company appears on that page, not that every statement about it is true. Market summaries are the model's own. Scores are model opinions, useful as feedback but not verification. Scanned PDFs without a text layer are rejected.
@@ -99,6 +101,8 @@ All `/api` endpoints require `Authorization: Bearer <Neon Auth JWT>`.
 | GET | `/api/export/pdf/{session_id}` | Download as PDF |
 | POST | `/api/validation/validate` | Validate an idea |
 | POST | `/api/generate-names` | Suggest names |
+| POST | `/api/clarify` | Questions to ask before writing from a short idea |
+| POST | `/api/reports/{session_id}/chat` | Ask about one of your reports |
 
 ## Deployment
 
@@ -108,7 +112,7 @@ All `/api` endpoints require `Authorization: Bearer <Neon Auth JWT>`.
 
 ## Roadmap
 
-- Ask clarifying questions when an idea is too vague
-- Show tokens and time per step
-- Chat about a finished report
+- Search across your reports and uploaded documents with retrieval
+- Refine individual sections with feedback
+- Measure the clarifying questions and chat answers in the evaluation suite
 - Refine individual sections with feedback

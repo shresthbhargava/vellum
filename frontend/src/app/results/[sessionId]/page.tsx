@@ -8,6 +8,7 @@ import AnimatedBackground from "@/components/AnimatedBackground";
 import { motion } from "framer-motion";
 import VellumScore from "@/components/VellumScore";
 import IssueExport from "@/components/IssueExport";
+import ReportChat from "@/components/ReportChat";
 import {
   ArrowLeft,
   Download,
@@ -30,6 +31,8 @@ interface AgentTrace {
   agent: string;
   output_summary: string;
   tokens_used?: number;
+  duration_ms?: number;
+  models?: string[];
 }
 
 interface BRDSection {
@@ -895,6 +898,16 @@ const renderAgentTraceFeed = () => (
                       ? trace?.output_summary 
                       : isCurrent ? "Processing..." : trace?.output_summary || "Queued"}
                   </p>
+                  {trace?.duration_ms !== undefined && (
+                    <p className="text-[10px] text-amber-400 font-mono mt-2">
+                      {(trace.duration_ms / 1000).toFixed(1)}s · {(trace.tokens_used || 0).toLocaleString()} tokens
+                      {trace.models?.length ? (
+                        <span className="block text-neutral-500">
+                          {trace.models.map((model) => model.split("/").pop()).join(", ")}
+                        </span>
+                      ) : null}
+                    </p>
+                  )}
                 </div>
 
                 {isExpanded && snapshot && (
@@ -1492,6 +1505,7 @@ const renderAgentTraceFeed = () => (
 
             {/* Name Generator — Overview tab only */}
             <div className="no-print">
+              <ReportChat sessionId={String(sessionId)} />
               {renderNameGenerator()}
             </div>
           </div>
