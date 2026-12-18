@@ -42,6 +42,10 @@ interface AgentStep {
 
 // ─── Constants ───────────────────────────────────────────────────
 
+const WAKING_AFTER_MS = 8_000;
+const WAKING_MESSAGE =
+  "Waking up the server. After a quiet spell the first request can take up to a minute.";
+
 const PIPELINE_STEPS: Omit<AgentStep, "status" | "message">[] = [
   { step: 0, agent: "system",   icon: <Cpu size={18} />,           label: "Initializing Pipeline" },
   { step: 1, agent: "InputAgent",      icon: <FileText size={18} />,     label: "Validating Input" },
@@ -204,6 +208,8 @@ export default function GeneratePage() {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    // A sleeping backend answers nothing for up to a minute; say why instead of looking stuck.
+    const wakingNotice = setTimeout(() => setCurrentMessage(WAKING_MESSAGE), WAKING_AFTER_MS);
 
     try {
       const response = await apiFetch("/api/stream", {
@@ -217,6 +223,7 @@ export default function GeneratePage() {
         }),
         signal: controller.signal,
       });
+      clearTimeout(wakingNotice);
 
       if (!response.ok) {
         const errBody = await response.text();
@@ -279,6 +286,7 @@ export default function GeneratePage() {
         }
       }
     } catch (err: unknown) {
+      clearTimeout(wakingNotice);
       if (err instanceof DOMException && err.name === "AbortError") {
         // User cancelled — do nothing special
       } else {
