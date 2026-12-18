@@ -42,6 +42,10 @@ interface AgentStep {
 
 // ─── Constants ───────────────────────────────────────────────────
 
+const WAKING_AFTER_MS = 8_000;
+const WAKING_MESSAGE =
+  "Waking up the server. After a quiet spell the first request can take up to a minute.";
+
 const PIPELINE_STEPS: Omit<AgentStep, "status" | "message">[] = [
   { step: 0, agent: "system",   icon: <Cpu size={18} />,           label: "Initializing Pipeline" },
   { step: 1, agent: "InputAgent",      icon: <FileText size={18} />,     label: "Validating Input" },
@@ -154,6 +158,11 @@ export default function GeneratePage() {
   );
   const [currentMessage, setCurrentMessage] = useState("");
 
+  // Clarifying questions for short ideas
+  const [questions, setQuestions] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
+
   // Ref to abort the SSE stream
   const abortRef = useRef<AbortController | null>(null);
 
@@ -186,8 +195,9 @@ export default function GeneratePage() {
   }, []);
 
   // ── SSE Streaming Generate ────────────────────────────────────
-  const handleGenerate = useCallback(async () => {
+  const handleGenerate = useCallback(async (extra = "") => {
     if (!textInput.trim() && !fileContent) return;
+    setQuestions([]);
 
     setIsGenerating(true);
     setError("");
@@ -198,19 +208,22 @@ export default function GeneratePage() {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    // A sleeping backend answers nothing for up to a minute; say why instead of looking stuck.
+    const wakingNotice = setTimeout(() => setCurrentMessage(WAKING_MESSAGE), WAKING_AFTER_MS);
 
     try {
       const response = await apiFetch("/api/stream", {
         method: "POST",
         body: JSON.stringify({
           startup_name: startupName.trim(),
-          text_input: textInput.trim(),
+          text_input: `${textInput.trim()}${extra}`.slice(0, 10_000),
           input_type: inputType,
           filename: fileName,
           file_content: fileContent,
         }),
         signal: controller.signal,
       });
+      clearTimeout(wakingNotice);
 
       if (!response.ok) {
         const errBody = await response.text();
@@ -273,6 +286,7 @@ export default function GeneratePage() {
         }
       }
     } catch (err: unknown) {
+      clearTimeout(wakingNotice);
       if (err instanceof DOMException && err.name === "AbortError") {
         // User cancelled — do nothing special
       } else {
@@ -281,6 +295,31 @@ export default function GeneratePage() {
       setIsGenerating(false);
     }
   }, [startupName, textInput, inputType, fileName, fileContent, router]);
+
+  // ── Ask first when the idea is short ─────────────────────────
+  const handleStart = useCallback(async () => {
+    const text = textInput.trim();
+    if (fileContent || text.length < 10 || text.length >= 300) return handleGenerate();
+    setChecking(true);
+    let found: string[] = [];
+    try {
+      const response = await apiFetch("/api/clarify", { method: "POST", body: JSON.stringify({ text }) });
+      if (response.ok) found = (await response.json()).questions || [];
+    } catch {
+      // Questions are a bonus: carry on without them.
+    }
+    setChecking(false);
+    if (found.length === 0) return handleGenerate();
+    setAnswers(found.map(() => ""));
+    setQuestions(found);
+  }, [textInput, fileContent, handleGenerate]);
+
+  const generateWithAnswers = () => {
+    const extra = questions
+      .map((question, i) => (answers[i]?.trim() ? `\n\nQ: ${question}\nA: ${answers[i].trim()}` : ""))
+      .join("");
+    handleGenerate(extra);
+  };
 
   // ── Cancel generation ────────────────────────────────────────
   const handleCancel = useCallback(() => {
@@ -418,14 +457,46 @@ export default function GeneratePage() {
               )}
             </div>
 
+            {questions.length > 0 && !isGenerating && (
+              <div className="mb-5 border border-amber-500/30 bg-amber-500/5 rounded-lg p-4 space-y-3">
+                <p className="text-sm text-amber-300">
+                  A few details would improve the document. Answer any, or skip.
+                </p>
+                {questions.map((question, i) => (
+                  <label key={question} className="block text-sm text-zinc-300">
+                    {question}
+                    <input
+                      value={answers[i] || ""}
+                      maxLength={500}
+                      onChange={(e) => setAnswers((previous) => previous.map((a, j) => (j === i ? e.target.value : a)))}
+                      className="mt-1 w-full bg-zinc-900 border border-zinc-800 rounded px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                ))}
+                <div className="flex gap-3">
+                  <button onClick={generateWithAnswers} className="px-4 py-2 rounded bg-blue-600 text-white text-sm font-semibold">
+                    Generate with answers
+                  </button>
+                  <button onClick={() => handleGenerate()} className="px-4 py-2 text-sm text-zinc-400 hover:text-white">
+                    Skip
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex gap-3">
               <button
-                onClick={handleGenerate}
-                disabled={isGenerating || (!textInput.trim() && !fileContent)}
+                onClick={handleStart}
+                disabled={isGenerating || checking || (!textInput.trim() && !fileContent)}
                 className="flex-1 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-semibold py-3 px-6 rounded-lg transition-all text-sm"
               >
-                {isGenerating ? (
+                {checking ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    CHECKING...
+                  </>
+                ) : isGenerating ? (
                   <>
                     <Loader2 size={18} className="animate-spin" />
                     GENERATING...

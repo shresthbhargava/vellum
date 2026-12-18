@@ -9,6 +9,7 @@ _db_path = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
 os.environ["NEON_AUTH_BASE_URL"] = "https://auth.test.invalid/neondb/auth"
 os.environ["GROQ_API_KEY"] = "test-key"
+os.environ["TAVILY_API_KEY"] = ""  # tests never call the search service
 os.environ["RATE_LIMIT_PER_MINUTE"] = "10"
 
 from types import SimpleNamespace

@@ -7,6 +7,8 @@ import { apiFetch } from "@/lib/api";
 import AnimatedBackground from "@/components/AnimatedBackground";
 import { motion } from "framer-motion";
 import VellumScore from "@/components/VellumScore";
+import IssueExport from "@/components/IssueExport";
+import ReportChat from "@/components/ReportChat";
 import {
   ArrowLeft,
   Download,
@@ -29,6 +31,8 @@ interface AgentTrace {
   agent: string;
   output_summary: string;
   tokens_used?: number;
+  duration_ms?: number;
+  models?: string[];
 }
 
 interface BRDSection {
@@ -86,6 +90,7 @@ interface SessionState {
   critic?: { overall_score?: number; overall_verdict?: string; sections?: Record<string, Record<string, string>> };
   extraction?: { domain?: string; business_name?: string; target_users?: string; confidence?: number };
   competitive_intelligence?: {
+    research?: "web" | "model_knowledge";
     market_overview?: string;
     competitors?: Array<{
       name: string;
@@ -893,6 +898,16 @@ const renderAgentTraceFeed = () => (
                       ? trace?.output_summary 
                       : isCurrent ? "Processing..." : trace?.output_summary || "Queued"}
                   </p>
+                  {trace?.duration_ms !== undefined && (
+                    <p className="text-[10px] text-amber-400 font-mono mt-2">
+                      {(trace.duration_ms / 1000).toFixed(1)}s · {(trace.tokens_used || 0).toLocaleString()} tokens
+                      {trace.models?.length ? (
+                        <span className="block text-neutral-500">
+                          {trace.models.map((model) => model.split("/").pop()).join(", ")}
+                        </span>
+                      ) : null}
+                    </p>
+                  )}
                 </div>
 
                 {isExpanded && snapshot && (
@@ -1102,7 +1117,7 @@ const renderAgentTraceFeed = () => (
         </div>
 
         <div className="space-y-2.5">
-          {competitors.map((comp: { name?: string; threat_level?: string; pricing_model?: string; strengths?: string[]; weaknesses?: string[] }, i: number) => (
+          {competitors.map((comp: { name?: string; threat_level?: string; pricing_model?: string; strengths?: string[]; weaknesses?: string[]; sources?: { title?: string; url: string }[] }, i: number) => (
             <div key={i} className="p-3 rounded-lg bg-slate-950/60 border border-darkBorder">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2">
@@ -1151,6 +1166,25 @@ const renderAgentTraceFeed = () => (
                   </div>
                 )}
               </div>
+
+              {comp.sources && comp.sources.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                  <span className="text-[10px] text-neutral-500">Sources:</span>
+                  {comp.sources
+                    .filter((source) => /^https?:\/\//.test(source.url))
+                    .map((source) => (
+                      <a
+                        key={source.url}
+                        href={source.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] text-blue-400 hover:underline break-all"
+                      >
+                        {source.title || source.url}
+                      </a>
+                    ))}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -1181,6 +1215,12 @@ const renderAgentTraceFeed = () => (
           {ci.market_maturity} market
         </span>
       </div>
+
+      <p className="text-[11px] text-neutral-500 mb-3">
+        {ci.research === "web"
+          ? "Competitors come from a web search and link to their sources. The rest is a model's summary."
+          : "No web search results were used. This comes from the model's own knowledge and may be wrong."}
+      </p>
 
       {/* Market Overview */}
       {ci.market_overview && (
@@ -1465,6 +1505,7 @@ const renderAgentTraceFeed = () => (
 
             {/* Name Generator — Overview tab only */}
             <div className="no-print">
+              <ReportChat sessionId={String(sessionId)} />
               {renderNameGenerator()}
             </div>
           </div>
@@ -1946,6 +1987,8 @@ const renderAgentTraceFeed = () => (
                   </div>
                 )}
               </motion.div>
+
+              <IssueExport stories={brd?.user_stories || []} reportName={startupName} />
 
             </div>
 

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import init_db
 from app.routers import (
-    brd, critic, export, extraction, multimodal, names, pipeline, sessions, validation,
+    brd, chat, clarify, critic, export, extraction, multimodal, names, pipeline, sessions, validation,
 )
 from app.utils.logging_config import setup_logging, get_logger
 
@@ -46,7 +46,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-for module in (pipeline, sessions, export, names, validation, extraction, brd, critic, multimodal):
+for module in (pipeline, sessions, export, names, validation, extraction, brd, critic, multimodal, chat, clarify):
     app.include_router(module.router)
 
 

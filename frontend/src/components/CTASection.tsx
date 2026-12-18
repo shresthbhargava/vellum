@@ -34,7 +34,7 @@ export default function CTASection() {
           </button>
           
           <p className="font-mono text-[10px] text-neutral-500 uppercase tracking-wider">
-            Free to try. Sign in to save your reports.
+            Sign in with Google to generate and save your reports.
           </p>
         </div>
 

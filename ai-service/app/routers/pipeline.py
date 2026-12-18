@@ -23,7 +23,9 @@ from app.auth import get_current_user
 from app.rate_limit import rate_limited_user
 from app.services import brd_agent, competitive_agent, critic_agent, extraction_agent
 from app.services import multimodal_parser, validation_agent
+from app.services.groq_client import usage_log
 from app.utils.logging_config import get_logger
+from app.utils.prompting import remove_passages
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api", tags=["pipeline"])
@@ -190,12 +192,46 @@ def save_session(session_id: str, user_id: str, data: dict) -> None:
     logger.info("Session saved to DB: %s", session_id)
 
 
+def use_researched_competitors(brd: dict, competitive: dict | None) -> None:
+    """
+    The document step names competitors from memory. When cited research exists,
+    use that instead, so the report and its exports never disagree.
+    """
+    if not competitive or competitive.get("research") != "web":
+        return
+    brd["competitors"] = [
+        {
+            "name": c.get("name", ""),
+            "advantages": "; ".join(c.get("strengths") or []),
+            "disadvantages": "; ".join(c.get("weaknesses") or []),
+            "risk_level": str(c.get("threat_level", "medium")).capitalize(),
+        }
+        for c in competitive["competitors"]
+    ]
+
+
+async def metered(metrics: dict, step: str, function, *args, **kwargs):
+    """Run a blocking agent in a thread and add its time and token use to metrics[step]."""
+    calls: list = []
+    token = usage_log.set(calls)
+    started = time.perf_counter()
+    try:
+        return await asyncio.to_thread(function, *args, **kwargs)
+    finally:
+        usage_log.reset(token)
+        entry = metrics.setdefault(step, {"duration_ms": 0, "tokens_used": 0, "models": []})
+        entry["duration_ms"] += round((time.perf_counter() - started) * 1000)
+        entry["tokens_used"] += sum(c["tokens"] for c in calls)
+        entry["models"] = list(dict.fromkeys(entry["models"] + [c["model"] for c in calls]))
+
+
 # ── Pipeline ───────────────────────────────────────────────────────
 
 async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dict, None]:
     """Run every agent, yielding progress events and finally a completion event."""
     start = time.time()
     session_id = str(uuid.uuid4())
+    metrics: dict = {}
     logger.info("Pipeline start | session=%s | type=%s", session_id, req.input_type)
 
     yield status_event(0, "system", "Warming up agent pipeline...")
@@ -203,7 +239,7 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
     raw_idea = req.text_input.strip()
     if req.file_content:
         # A failed upload stops the run: continuing would invent a report from the name alone.
-        file_text = await asyncio.to_thread(multimodal_parser.extract_text_from_file, req.file_content)
+        file_text = await metered(metrics, "InputAgent", multimodal_parser.extract_text_from_file, req.file_content)
         raw_idea = f"{raw_idea}\n\n{file_text}".strip()
     if len(raw_idea) < 10:
         raise ValueError("Describe the idea in at least 10 characters or upload a document.")
@@ -213,16 +249,19 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
     yield status_event(1, "InputAgent", f"Validated {len(raw_idea)} characters of {req.input_type} input")
 
     yield status_event(2, "ExtractionAgent", "Extracting business data, domain, and key entities...")
-    extracted = await asyncio.to_thread(extraction_agent.extract_business_data, raw_idea)
-    extracted_dict = extracted.model_dump()
+    extracted = await metered(metrics, "ExtractionAgent", extraction_agent.extract_business_data, raw_idea)
+    if extracted.ignored_instructions:
+        # Later steps read the text too, so they get it without the flagged instructions.
+        raw_idea = remove_passages(raw_idea, extracted.ignored_instructions)
+    extracted_dict = extracted.model_dump(exclude={"ignored_instructions"})
     startup_name = req.startup_name or extracted.business_name
     yield status_event(2, "ExtractionAgent", f"Extracted data for {startup_name} in {extracted.domain} domain")
 
     yield status_event(3, "EnrichmentAgent", "Validating the idea...")
     validation = None
     try:
-        validation = await asyncio.to_thread(
-            validation_agent.validate_idea, idea=raw_idea, industry=extracted.domain
+        validation = await metered(
+            metrics, "EnrichmentAgent", validation_agent.validate_idea, idea=raw_idea, industry=extracted.domain
         )
     except Exception as e:
         logger.warning("Validation skipped: %s", e)
@@ -230,21 +269,23 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
     yield status_event(3, "EnrichmentAgent", "Analyzing competitive landscape...")
     competitive = None
     try:
-        competitive = await asyncio.to_thread(
-            competitive_agent.analyze_competition, startup_name, extracted.domain, raw_idea
+        competitive = await metered(
+            metrics, "EnrichmentAgent", competitive_agent.analyze_competition, startup_name, extracted.domain, raw_idea,
+            extracted.search_phrase
         )
     except Exception as e:
         logger.warning("Competitive agent failed: %s", e)
 
     yield status_event(4, "BRDAgent", "Generating Business Requirements Document...")
-    brd = await asyncio.to_thread(brd_agent.generate_brd_draft, extracted_dict)
+    brd = await metered(metrics, "BRDAgent", brd_agent.generate_brd_draft, extracted_dict, raw_idea)
+    use_researched_competitors(brd, competitive)
     feature_count = len(brd.get("feature_list", []))
     story_count = len(brd.get("user_stories", []))
     yield status_event(4, "BRDAgent", f"Generated {feature_count} features and {story_count} user stories")
 
     yield status_event(5, "QualityAgent", "Running quality review and scoring...")
     try:
-        review = await asyncio.to_thread(critic_agent.review_brd, brd, extracted_dict)
+        review = await metered(metrics, "QualityAgent", critic_agent.review_brd, brd, extracted_dict)
     except Exception as e:
         logger.warning("Critic failed: %s", e)
         review = {"overall_score": 0, "overall_verdict": "unavailable", "sections": {}}
@@ -259,7 +300,7 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
         ("QualityAgent", f"Quality score: {review.get('overall_score', 'N/A')}/10 - {review.get('overall_verdict', 'N/A')}."),
     ]
     traces = [
-        {"step": str(i), "agent": agent, "output_summary": summary}
+        {"step": str(i), "agent": agent, "output_summary": summary, **metrics.get(agent, {})}
         for i, (agent, summary) in enumerate(summaries, start=1)
     ]
 

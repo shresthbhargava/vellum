@@ -1,6 +1,6 @@
 # Vellum
 
-Turn a startup idea, PDF or screenshot into a Business Requirements Document (BRD), with idea validation, a competitor overview and a second-pass quality review.
+Turn a startup idea, PDF or screenshot into a Business Requirements Document (BRD), with idea validation, a competitor overview a second-pass quality review and pre-filled GitHub issues for each user story.
 
 ## How it works
 
@@ -14,7 +14,11 @@ A request runs through five steps and streams progress to the browser with Serve
 | BRD | Writes the requirements document |
 | Quality | A second model call scores each section and gives feedback |
 
-**Limits:** competitor and market information comes from the model's own knowledge, not live research. Scores are model opinions, useful as feedback but not verification. Scanned PDFs without a text layer are rejected.
+**Also:** short ideas get up to three clarifying questions first, each pipeline step records its time, tokens and model, and you can ask questions about a finished report (answered from that report only).
+
+**Competitor research:** with a `TAVILY_API_KEY`, only a short generic search phrase is sent to Tavily, and a competitor is kept only if its name appears in a source the model cited. Without the key, or if nothing can be supported, the report says it used model knowledge.
+
+**Limits:** a cited name shows the company appears on that page, not that every statement about it is true. Market summaries are the model's own. Scores are model opinions, useful as feedback but not verification. Scanned PDFs without a text layer are rejected.
 
 ### Vellum Score
 
@@ -29,6 +33,10 @@ A weighted average from 0 to 100, normalised by the weights that apply:
 | Extraction confidence | 15 |
 
 Missing signals count as a neutral 50 with a reduced weight.
+
+## Evaluation
+
+`ai-service/evals/` runs fixed ideas through the real pipeline and checks the results. See [its README](ai-service/evals/README.md).
 
 ## Architecture
 
@@ -93,16 +101,17 @@ All `/api` endpoints require `Authorization: Bearer <Neon Auth JWT>`.
 | GET | `/api/export/pdf/{session_id}` | Download as PDF |
 | POST | `/api/validation/validate` | Validate an idea |
 | POST | `/api/generate-names` | Suggest names |
+| POST | `/api/clarify` | Questions to ask before writing from a short idea |
+| POST | `/api/reports/{session_id}/chat` | Ask about one of your reports |
 
 ## Deployment
 
-1. **Backend (Render):** root directory `ai-service`, build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Set `GROQ_API_KEY`, `DATABASE_URL`, `NEON_AUTH_BASE_URL` and `CORS_ORIGINS`.
+1. **Backend (Render):** root directory `ai-service`, build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Set `GROQ_API_KEY`, `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `CORS_ORIGINS` and, optionally, `TAVILY_API_KEY`.
 2. **Frontend (Netlify):** `netlify.toml` holds the build settings. Set `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` and `NEXT_PUBLIC_API_URL`.
 3. **Neon:** add the frontend's URL as a trusted domain, and configure your own OAuth credentials for production.
 
 ## Roadmap
 
-- Evaluation suite that measures report quality across models and prompts
-- Schema-enforced model output
-- Competitor research grounded in live sources, with citations
+- Search across your reports and uploaded documents with retrieval
 - Refine individual sections with feedback
+- Measure the clarifying questions and chat answers in the evaluation suite
