@@ -25,6 +25,7 @@ from app.services import brd_agent, competitive_agent, critic_agent, extraction_
 from app.services import multimodal_parser, validation_agent
 from app.services.groq_client import usage_log
 from app.utils.logging_config import get_logger
+from app.utils.prompting import remove_passages
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api", tags=["pipeline"])
@@ -249,7 +250,10 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
 
     yield status_event(2, "ExtractionAgent", "Extracting business data, domain, and key entities...")
     extracted = await metered(metrics, "ExtractionAgent", extraction_agent.extract_business_data, raw_idea)
-    extracted_dict = extracted.model_dump()
+    if extracted.ignored_instructions:
+        # Later steps read the text too, so they get it without the flagged instructions.
+        raw_idea = remove_passages(raw_idea, extracted.ignored_instructions)
+    extracted_dict = extracted.model_dump(exclude={"ignored_instructions"})
     startup_name = req.startup_name or extracted.business_name
     yield status_event(2, "ExtractionAgent", f"Extracted data for {startup_name} in {extracted.domain} domain")
 
