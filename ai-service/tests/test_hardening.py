@@ -63,6 +63,14 @@ def test_a_nearly_complete_document_is_kept(monkeypatch):
     assert brd_agent.generate_brd_draft({}) == broken
 
 
+def test_a_reply_that_is_not_json_is_logged_so_failures_can_be_diagnosed(monkeypatch, caplog):
+    replies(monkeypatch, "Sorry, I can't help with that." + " x" * 400, json.dumps(GOOD_BRD))
+    brd_agent.generate_brd_draft({})
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "Sorry, I can't help with that." in logged
+    assert len(logged) < 800  # only the start of the reply
+
+
 def test_a_useless_document_is_an_error(monkeypatch):
     replies(monkeypatch, "{}", "[]")
     with pytest.raises(ValueError):

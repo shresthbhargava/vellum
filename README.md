@@ -115,4 +115,3 @@ All `/api` endpoints require `Authorization: Bearer <Neon Auth JWT>`.
 - Search across your reports and uploaded documents with retrieval
 - Refine individual sections with feedback
 - Measure the clarifying questions and chat answers in the evaluation suite
-- Refine individual sections with feedback

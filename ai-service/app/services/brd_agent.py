@@ -89,6 +89,7 @@ Return ONLY valid JSON with this exact structure:
 MAX_ATTEMPTS = 2
 # Keeps one request inside the per-minute token limit of the smallest Groq tier.
 MAX_ORIGINAL_CHARS = 4_000
+REPLY_PREVIEW_CHARS = 300
 RISK_LEVELS = {"high": "High", "medium": "Medium", "low": "Low"}
 
 
@@ -122,6 +123,8 @@ def generate_brd_draft(extracted_data: dict, original_text: str = "") -> dict:
             brd = None
         if not isinstance(brd, dict):
             errors = ["the reply was not a JSON object"]
+            # The start is enough to tell a refusal, an empty reply or cut-off JSON apart.
+            logger.warning("BRD attempt %d reply began: %r", attempt, str(content)[:REPLY_PREVIEW_CHARS])
         else:
             brd = _normalise(brd)
             errors = contract_errors(brd)
