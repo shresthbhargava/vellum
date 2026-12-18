@@ -20,13 +20,13 @@ const steps = [
   {
     number: "03",
     title: "ANALYZE",
-    description: "The idea is scored and compared with likely competitors, from model knowledge.",
+    description: "The idea is scored and compared with competitors found by web search, each linked to its source.",
     icon: BarChart3,
   },
   {
     number: "04",
     title: "Generate BRD",
-    description: "Get a BRD with a second-pass quality review, ready to export to Word or PDF.",
+    description: "Get a BRD with a second-pass quality review. Ask questions about it, or export it to Word or PDF.",
     icon: FileSpreadsheet,
   },
 ];

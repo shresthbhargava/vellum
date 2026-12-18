@@ -12,7 +12,7 @@ const agents = [
     details: [
       "Reads PDF text and image contents",
       "Identifies domain, users and features",
-      "Estimates how clear the input is",
+      "Asks up to three questions about a short idea",
     ],
     icon: Search,
   },
@@ -23,8 +23,8 @@ const agents = [
     tagline: "Scores the idea and maps likely competitors.",
     details: [
       "Scores the idea on five dimensions",
-      "Lists competitors and market gaps",
-      "Based on model knowledge, not live search",
+      "Finds competitors with a web search",
+      "Keeps one only if a cited source names it",
     ],
     icon: TrendingUp,
   },
@@ -35,7 +35,7 @@ const agents = [
     tagline: "Writes the requirements document.",
     details: [
       "Functional and non-functional requirements",
-      "User stories with acceptance criteria",
+      "User stories you can open as GitHub issues",
       "Architecture, risks and timeline",
     ],
     icon: FileText,
