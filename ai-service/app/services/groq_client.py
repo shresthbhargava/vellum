@@ -1,4 +1,5 @@
 import time
+from contextvars import ContextVar
 from typing import Any
 
 import groq
@@ -6,10 +7,15 @@ from groq import GroqError
 
 from app.config import settings
 from app.utils.logging_config import get_logger
+from app.utils.prompting import SYSTEM_RULES
 
 logger = get_logger(__name__)
 
 _client: groq.Groq | None = None
+
+# When set, every successful call is appended to it. asyncio.to_thread copies the
+# context into its worker thread, so each pipeline step can meter its own calls.
+usage_log: ContextVar[list | None] = ContextVar("usage_log", default=None)
 
 
 def get_client() -> groq.Groq:
@@ -40,6 +46,8 @@ def call_llm(
     response_format: dict | None = None,
 ) -> str:
     client = get_client()
+    if not use_vision:
+        messages = [{"role": "system", "content": SYSTEM_RULES}, *messages]
 
     # Every text call falls back to the other model, so one retired or
     # rate-limited model does not take the whole pipeline down.
@@ -67,6 +75,10 @@ def call_llm(
 
                 response = client.chat.completions.create(**kwargs)
                 content = response.choices[0].message.content or ""
+                log = usage_log.get()
+                if log is not None:
+                    usage = getattr(response, "usage", None)
+                    log.append({"model": model_name, "tokens": getattr(usage, "total_tokens", 0) or 0})
 
                 elapsed_ms = (time.time() - start) * 1000
                 logger.info(
@@ -80,7 +92,12 @@ def call_llm(
                 elapsed_ms = (time.time() - start) * 1000
 
                 status_code = getattr(e, "status_code", None)
-                is_retryable = status_code in (429, 500, 502, 503, 504) if status_code else False
+                # In JSON mode the model sometimes produces invalid JSON, which Groq
+                # reports as a 400. It is random, so asking again usually works.
+                bad_json = status_code == 400 and any(
+                    marker in str(e) for marker in ("json_validate_failed", "Failed to generate JSON")
+                )
+                is_retryable = status_code in (429, 500, 502, 503, 504) or bad_json
 
                 if is_retryable and attempt < settings.llm_max_retries:
                     delay = settings.llm_retry_base_delay * (2 ** attempt)

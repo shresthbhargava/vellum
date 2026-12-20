@@ -3,6 +3,7 @@ import time
 
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
 
@@ -83,7 +84,7 @@ def validate_idea(idea: str, industry: str | None = None) -> dict:
     content = call_llm(
         messages=[{
             "role": "user",
-            "content": VALIDATION_PROMPT.format(idea=context),
+            "content": VALIDATION_PROMPT.format(idea=user_data(context)),
         }],
         use_primary=False,
         temperature=0.3,
