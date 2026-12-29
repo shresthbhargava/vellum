@@ -3,6 +3,7 @@ import time
 
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
@@ -87,7 +88,7 @@ def review_brd(brd_draft: dict, extracted_data: dict) -> dict:
         raise
 
     try:
-        review = json.loads(content)
+        review = parse_reply(content)
     except json.JSONDecodeError as e:
         logger.error("Critic returned invalid JSON: %s | raw: %.200s", e, content)
         raise ValueError(f"Critic returned invalid JSON: {e}") from e

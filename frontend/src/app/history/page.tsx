@@ -8,6 +8,7 @@ import { ArrowLeft, Clock, Zap, FileText, TrendingUp, Activity, BarChart3 } from
 interface Session {
   id: string;
   startup_name: string;
+  domain?: string;
   vellum_score: number | null;
   status: string;
   processing_time_ms: number | null;
@@ -146,7 +147,7 @@ export default function HistoryPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-zinc-300 group-hover:text-white transition-colors truncate">
-                      {s.startup_name}
+                      {s.startup_name || s.domain || "Untitled idea"}
                     </p>
                     <p className="text-[10px] font-mono text-zinc-700 mt-0.5">
                       {s.id.substring(0, 12)}...

@@ -6,11 +6,11 @@ their strengths, weaknesses, market positioning, and gaps the startup
 can exploit. Uses Groq LLM's knowledge + structured prompting.
 """
 
-import json
 
 from app.services import web_search
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
@@ -116,7 +116,7 @@ def analyze_competition(startup_name: str, domain: str, raw_idea: str, search_ph
     )
 
     def ask(text: str) -> dict:
-        return json.loads(call_llm(
+        return parse_reply(call_llm(
             [{"role": "user", "content": text}],
             use_primary=False,
             temperature=0.3,

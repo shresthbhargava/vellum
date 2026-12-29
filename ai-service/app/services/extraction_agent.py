@@ -4,6 +4,7 @@ import time
 from app.models.extraction import ExtractedData
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import remove_passages, user_data
 
 logger = get_logger(__name__)
@@ -98,7 +99,7 @@ def _extract(raw_idea: str) -> ExtractedData:
         raise
 
     try:
-        data = json.loads(content)
+        data = parse_reply(content)
     except json.JSONDecodeError as e:
         logger.error("Extraction returned invalid JSON: %s | raw: %.200s", e, content)
         raise ValueError(f"LLM returned invalid JSON: {e}") from e

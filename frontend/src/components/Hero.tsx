@@ -50,7 +50,7 @@ export default function Hero() {
             className="font-sans text-lg sm:text-xl md:text-2xl text-white max-w-2xl leading-relaxed"
           >
             Vellum turns scattered notes, PDFs and screenshots into a
-            professional BRD in under 60 seconds.
+            professional BRD in a couple of minutes.
           </motion.p>
 
           <motion.div

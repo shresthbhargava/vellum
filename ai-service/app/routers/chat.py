@@ -4,6 +4,7 @@ whole, so this needs no vector search.
 """
 
 import json
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +15,7 @@ from app.database import get_db
 from app.rate_limit import rate_limited_user
 from app.routers.pipeline import get_owned_session
 from app.services.groq_client import call_llm
+from app.utils.display import real_name
 from app.utils.logging_config import get_logger
 from app.utils.prompting import user_data
 
@@ -57,7 +59,7 @@ def report_context(row) -> tuple[str, bool]:
     review = row.quality_review or {}
     market = row.competitive_intelligence or {}
     report = {
-        "name": row.startup_name,
+        "name": real_name(row.startup_name) or None,
         "scores": {
             "idea": validation.get("overall_score"),
             "idea_dimensions": {d.get("dimension"): d.get("score") for d in validation.get("dimensions") or []},
@@ -102,4 +104,6 @@ def chat(
     except RuntimeError as error:
         logger.error("Chat failed: %s", error)
         raise HTTPException(status_code=502, detail="Could not answer right now. Try again in a minute.")
+    # The page shows plain text, and models use bold even when asked not to.
+    answer = re.sub(r"\*\*(.+?)\*\*", r"\1", answer)
     return {"answer": answer, "report_truncated": truncated}

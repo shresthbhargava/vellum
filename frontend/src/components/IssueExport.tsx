@@ -19,11 +19,17 @@ export function parseRepo(value: string): string | null {
   return REPO.test(repo) ? repo : null;
 }
 
+/** "to pause a delivery" reads better as "Pause a delivery" in a title. */
+function storyTitle(story: UserStory): string {
+  const action = (story.i_want || "User story").replace(/^to\s+/i, "");
+  return `${story.id ? `${story.id}: ` : ""}${action.charAt(0).toUpperCase()}${action.slice(1)}`;
+}
+
 /** A pre-filled "new issue" page. GitHub asks the user to review and submit it. */
 export function issueUrl(repo: string, story: UserStory, reportName: string): string {
-  const title = `${story.id ? `${story.id}: ` : ""}${story.i_want || "User story"}`.slice(0, 200);
+  const title = storyTitle(story).slice(0, 200);
   const body = [
-    `As a ${story.as_a || "user"}, I want ${story.i_want || "..."}, so that ${story.so_that || "..."}.`,
+    `As ${story.as_a || "a user"}, I want ${story.i_want || "..."}, so that ${story.so_that || "..."}.`,
     "",
     "### Acceptance criteria",
     ...(story.acceptance_criteria || []).map((criterion) => `- [ ] ${criterion}`),
@@ -67,8 +73,7 @@ export default function IssueExport({ stories, reportName }: { stories: UserStor
         {stories.map((story, index) => (
           <li key={story.id || index} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-zinc-900">
             <span className="text-sm text-neutral-300">
-              {story.id ? `${story.id}: ` : ""}
-              {story.i_want}
+              {storyTitle(story)}
             </span>
             {repo ? (
               <a

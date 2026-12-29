@@ -3,10 +3,15 @@
 import React, { useState } from "react";
 import { apiFetch } from "@/lib/api";
 
-type Message = { role: "user" | "assistant"; content: string };
+export type ChatMessage = { role: "user" | "assistant"; content: string };
 
-export default function ReportChat({ sessionId }: { sessionId: string }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+type Props = {
+  sessionId: string;
+  messages: ChatMessage[];
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+};
+
+export default function ReportChat({ sessionId, messages, setMessages }: Props) {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

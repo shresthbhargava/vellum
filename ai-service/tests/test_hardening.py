@@ -9,6 +9,7 @@ import pytest
 from app.services import (
     brd_agent, competitive_agent, critic_agent, extraction_agent, groq_client, validation_agent,
 )
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import SYSTEM_RULES, remove_passages, user_data
 from tests.conftest import auth, fake_llm
 from tests.test_evals import GOOD_BRD
@@ -61,6 +62,36 @@ def test_a_nearly_complete_document_is_kept(monkeypatch):
     broken = {k: v for k, v in GOOD_BRD.items() if k != "swot"}
     replies(monkeypatch, "not json", json.dumps(broken))
     assert brd_agent.generate_brd_draft({}) == broken
+
+
+def test_a_document_wrapped_in_a_list_is_accepted_without_another_call(monkeypatch):
+    prompts = replies(monkeypatch, json.dumps([GOOD_BRD]))
+    assert brd_agent.generate_brd_draft({}) == GOOD_BRD
+    assert len(prompts) == 1
+
+
+@pytest.mark.parametrize("reply, parsed", [
+    ('{"a": 1}', {"a": 1}),
+    ('[{"a": 1}]', {"a": 1}),
+    ("[]", []),
+    ('[{"a": 1}, {"b": 2}]', [{"a": 1}, {"b": 2}]),  # ambiguous, so left for the caller to reject
+    ("[1]", [1]),
+])
+def test_only_a_single_wrapped_object_is_unwrapped(reply, parsed):
+    assert parse_reply(reply) == parsed
+
+
+def test_every_step_accepts_replies_wrapped_in_a_list(client, monkeypatch):
+    def wrapped(messages, **kwargs):
+        return f"[{fake_llm(messages, **kwargs)}]"
+
+    for module in (extraction_agent, brd_agent, critic_agent, validation_agent, competitive_agent):
+        monkeypatch.setattr(module, "call_llm", wrapped)
+    response = client.post("/api/generate", json={"text_input": "A bike repair app for offices"}, headers=auth())
+    assert response.status_code == 200
+    report = client.get(f"/api/results/{response.json()['session_id']}", headers=auth()).json()
+    assert report["validation"] and report["competitive_intelligence"]
+    assert report["critic"]["overall_verdict"] == "strong"
 
 
 def test_a_reply_that_is_not_json_is_logged_so_failures_can_be_diagnosed(monkeypatch, caplog):

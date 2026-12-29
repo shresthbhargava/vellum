@@ -24,6 +24,7 @@ from app.rate_limit import rate_limited_user
 from app.services import brd_agent, competitive_agent, critic_agent, extraction_agent
 from app.services import multimodal_parser, validation_agent
 from app.services.groq_client import usage_log
+from app.utils.display import real_name, story_view, utc_iso
 from app.utils.logging_config import get_logger
 from app.utils.prompting import remove_passages
 
@@ -143,7 +144,7 @@ def build_brd_view(brd: dict, extracted: dict) -> dict:
             for i, f in enumerate(brd.get("feature_list", []))
         ],
         "non_functional_requirements": brd.get("non_functional_requirements", []),
-        "user_stories": brd.get("user_stories", []),
+        "user_stories": [story_view(s) for s in brd.get("user_stories") or [] if isinstance(s, dict)],
         "technical_architecture": brd.get("technical_architecture", {}),
         "success_metrics": brd.get("success_metrics", []),
         "overall_confidence": extracted.get("confidence", 0),
@@ -159,8 +160,8 @@ def build_session_response(row: BRDSession) -> dict:
     return {
         "session_id": row.id,
         "status": "success",
-        "created_at": str(row.created_at),
-        "startup_name": row.startup_name,
+        "created_at": utc_iso(row.created_at),
+        "startup_name": real_name(row.startup_name),
         "vellum_score": row.vellum_score,
         "traces": row.traces or [],
         "brd": build_brd_view(row.brd_data or {}, extracted),
@@ -254,8 +255,9 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
         # Later steps read the text too, so they get it without the flagged instructions.
         raw_idea = remove_passages(raw_idea, extracted.ignored_instructions)
     extracted_dict = extracted.model_dump(exclude={"ignored_instructions"})
-    startup_name = req.startup_name or extracted.business_name
-    yield status_event(2, "ExtractionAgent", f"Extracted data for {startup_name} in {extracted.domain} domain")
+    startup_name = req.startup_name or real_name(extracted.business_name)
+    idea_label = startup_name or "the idea"
+    yield status_event(2, "ExtractionAgent", f"Extracted data for {idea_label} in {extracted.domain} domain")
 
     yield status_event(3, "EnrichmentAgent", "Validating the idea...")
     validation = None
@@ -294,7 +296,7 @@ async def run_pipeline(req: GenerateRequest, user_id: str) -> AsyncGenerator[dic
     competitor_count = len((competitive or {}).get("competitors", []))
     summaries = [
         ("InputAgent", f"Validated {len(raw_idea)} characters of {req.input_type} input."),
-        ("ExtractionAgent", f"Extracted data for {startup_name} in {extracted.domain} domain. Confidence: {extracted.confidence}."),
+        ("ExtractionAgent", f"Extracted data for {idea_label} in {extracted.domain} domain. Confidence: {extracted.confidence}."),
         ("EnrichmentAgent", f"Analyzed {competitor_count} competitors. Market maturity: {(competitive or {}).get('market_maturity', 'N/A')}."),
         ("BRDAgent", f"Generated BRD with {feature_count} features and {story_count} user stories."),
         ("QualityAgent", f"Quality score: {review.get('overall_score', 'N/A')}/10 - {review.get('overall_verdict', 'N/A')}."),

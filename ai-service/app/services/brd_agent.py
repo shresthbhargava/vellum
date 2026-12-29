@@ -3,6 +3,7 @@ import json
 from app.models.report import contract_errors
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
@@ -118,7 +119,7 @@ def generate_brd_draft(extracted_data: dict, original_text: str = "") -> dict:
             response_format={"type": "json_object"},
         )
         try:
-            brd = json.loads(content)
+            brd = parse_reply(content)
         except json.JSONDecodeError:
             brd = None
         if not isinstance(brd, dict):

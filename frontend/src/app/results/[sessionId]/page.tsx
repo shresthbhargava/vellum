@@ -8,7 +8,7 @@ import AnimatedBackground from "@/components/AnimatedBackground";
 import { motion } from "framer-motion";
 import VellumScore from "@/components/VellumScore";
 import IssueExport from "@/components/IssueExport";
-import ReportChat from "@/components/ReportChat";
+import ReportChat, { type ChatMessage } from "@/components/ReportChat";
 import {
   ArrowLeft,
   Download,
@@ -25,6 +25,8 @@ import {
   Cpu,
   Activity
 } from "lucide-react";
+
+const UNNAMED = 'Untitled idea';
 
 interface AgentTrace {
   step: string;
@@ -165,6 +167,8 @@ export default function ResultsPage() {
   const [copiedName, setCopiedName] = useState('');
   const [nameError, setNameError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
+  // Kept here so the conversation survives switching tabs.
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -175,10 +179,8 @@ export default function ResultsPage() {
   ];
 
   const suggestDomains = (name: string) => {
-    if (!name || name === 'undefined' || name === 'AutoResearch AI') return [];
-    const clean = name.toLowerCase()
-      .replace(/\s+/g, '')
-      .replace(/[^a-z0-9]/g, '');
+    const clean = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!clean) return [];
     return [
       `${clean}.com`,
       `${clean}.ai`,
@@ -310,7 +312,7 @@ export default function ResultsPage() {
     });
 
     const brd = brdData?.brd;
-    const startupName = (brdData as any)?.startup_name || brd?.title || 'Vellum';
+    const startupName = brdData?.startup_name || UNNAMED;
     const pageWidth = doc.internal.pageSize.getWidth();
     const margin = 20;
     const maxWidth = pageWidth - margin * 2;
@@ -457,7 +459,7 @@ export default function ResultsPage() {
 
       const brdData = data;
       const brd = brdData?.brd;
-      const startupName = (brdData as any)?.startup_name || brd?.title || 'Vellum';
+      const startupName = brdData?.startup_name || UNNAMED;
       const children: any[] = [];
 
       // Title
@@ -650,7 +652,8 @@ export default function ResultsPage() {
   const { status, traces, brd, processing_time_ms } = data;
   const brdData = data;
   const isGenerating = status === "processing";
-  const startupName = (data?.startup_name || brd?.title || 'Vellum').replace(/undefined/gi, '').trim() || 'Vellum';
+  const startupName = data.startup_name || UNNAMED;
+  const domains = isGenerating ? [] : suggestDomains(data.startup_name || '');
 
   // Track steps of agents
   const agentsList = [
@@ -1374,7 +1377,7 @@ const renderAgentTraceFeed = () => (
                 </span>
               </div>
               <h1 className="text-sm sm:text-base font-bold text-white tracking-tight -mt-0.5 bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent text-glow">
-                {brd?.title || startupName}
+                {startupName}
               </h1>
             </div>
           </div>
@@ -1413,13 +1416,13 @@ const renderAgentTraceFeed = () => (
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-6">
         
         {/* Startup Domain Suggestions */}
-        {status !== "processing" && (
+        {domains.length > 0 && (
           <div className="mb-2 no-print">
             <span className="font-mono text-xs text-neutral-500 uppercase tracking-widest block mb-1">
               SUGGESTED STARTUP DOMAINS
             </span>
             <div className="flex gap-2 flex-wrap mt-2">
-              {suggestDomains(startupName).map(domain => (
+              {domains.map(domain => (
                 <a
                   key={domain}
                   href={`https://www.namecheap.com/domains/registration/results/?domain=${domain}`}
@@ -1505,7 +1508,7 @@ const renderAgentTraceFeed = () => (
 
             {/* Name Generator — Overview tab only */}
             <div className="no-print">
-              <ReportChat sessionId={String(sessionId)} />
+              <ReportChat sessionId={String(sessionId)} messages={chatMessages} setMessages={setChatMessages} />
               {renderNameGenerator()}
             </div>
           </div>
@@ -1861,8 +1864,8 @@ const renderAgentTraceFeed = () => (
                           <span className="font-mono text-[9px] text-neutral-500 uppercase">User Story Node</span>
                         </div>
                         <p className="text-xs text-neutral-200 italic leading-relaxed">
-                          &ldquo;As a <strong className="text-white font-semibold font-sans">{story.as_a}</strong>, 
-                          I want to <strong className="text-white font-semibold font-sans">{story.i_want}</strong> 
+                          &ldquo;As <strong className="text-white font-semibold font-sans">{story.as_a}</strong>,
+                          I want <strong className="text-white font-semibold font-sans">{story.i_want}</strong>,
                           so that <strong className="text-white font-semibold font-sans">
                             {story.so_that}
                           </strong>&rdquo;

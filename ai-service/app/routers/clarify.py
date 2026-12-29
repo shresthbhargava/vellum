@@ -1,13 +1,12 @@
 """Before writing, ask for what is missing instead of inventing it."""
 
-import json
-
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.rate_limit import rate_limited_user
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
@@ -39,7 +38,7 @@ def clarify(req: ClarifyRequest, user_id: str = Depends(rate_limited_user)):
     if len(text) >= DETAILED_ENOUGH_CHARS:
         return {"questions": []}
     try:
-        reply = json.loads(call_llm(
+        reply = parse_reply(call_llm(
             [{"role": "user", "content": CLARIFY_PROMPT.format(idea=user_data(text))}],
             temperature=0.2,
             response_format={"type": "json_object"},
