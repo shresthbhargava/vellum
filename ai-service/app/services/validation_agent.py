@@ -1,8 +1,8 @@
-import json
 import time
 
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
@@ -91,7 +91,7 @@ def validate_idea(idea: str, industry: str | None = None) -> dict:
         response_format={"type": "json_object"},
     )
 
-    data = json.loads(content)
+    data = parse_reply(content)
 
     elapsed_ms = (time.time() - start_time) * 1000
     logger.info(

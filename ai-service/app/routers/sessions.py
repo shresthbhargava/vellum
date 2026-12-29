@@ -5,6 +5,7 @@ from sqlalchemy import desc
 from app.database import get_db
 from app.models.db_models import BRDSession
 from app.auth import get_current_user
+from app.utils.display import real_name, utc_iso
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
@@ -25,11 +26,11 @@ def list_sessions(
     return [
         {
             "id": r.id,
-            "startup_name": r.startup_name,
+            "startup_name": real_name(r.startup_name),
             "domain": r.domain,
             "vellum_score": r.vellum_score,
             "processing_time_ms": r.processing_time_ms,
-            "created_at": str(r.created_at),
+            "created_at": utc_iso(r.created_at),
         }
         for r in rows
     ]
@@ -49,7 +50,7 @@ def get_session(
         raise HTTPException(status_code=404, detail="Session not found")
     return {
         "id": row.id,
-        "startup_name": row.startup_name,
+        "startup_name": real_name(row.startup_name),
         "domain": row.domain,
         "raw_input": row.raw_input,
         "extracted_data": row.extracted_data or {},
@@ -61,5 +62,5 @@ def get_session(
         "traces": row.traces or [],
         "vellum_score": row.vellum_score,
         "processing_time_ms": row.processing_time_ms,
-        "created_at": str(row.created_at),
+        "created_at": utc_iso(row.created_at),
     }

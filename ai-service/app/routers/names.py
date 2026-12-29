@@ -1,11 +1,10 @@
-import json
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.rate_limit import rate_limited_user
 from app.services.groq_client import call_llm
 from app.utils.logging_config import get_logger
+from app.utils.json_reply import parse_reply
 from app.utils.prompting import user_data
 
 logger = get_logger(__name__)
@@ -33,7 +32,7 @@ def generate_names(req: NameRequest, user_id: str = Depends(rate_limited_user)):
             temperature=0.9,
             response_format={"type": "json_object"},
         )
-        names = json.loads(content).get("names", [])
+        names = parse_reply(content).get("names", [])
     except (RuntimeError, ValueError) as e:
         logger.error("Name generation failed: %s", e)
         raise HTTPException(status_code=502, detail="Name generation failed")
